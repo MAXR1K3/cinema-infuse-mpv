@@ -1,6 +1,32 @@
--- Cinema RIFE, NVIDIA. A preference is not a filter: check each file anew.
+-- Cinema RIFE, TensorRT / ncnn Vulkan. A preference is not a filter: check each file anew.
 local mp=require 'mp'
 local utils=require 'mp.utils'
+local vulkan_dir=mp.command_native({'expand-path','~~/rife/vulkan'})
+local function vulkan_settings()
+    local f=io.open(utils.join_path(vulkan_dir,'runtime.json'),'rb')
+    if not f then return end
+    local text=f:read(4096);f:close()
+    local cfg=text and utils.parse_json(text)
+    if type(cfg)~='table' or cfg.backend~='vulkan' or type(cfg.ai_fps)~='number'
+        or type(cfg.height)~='number' or not ({[540]=true,[720]=true,[1080]=true,[1440]=true})[cfg.height] then return end
+    return cfg
+end
+local vk=vulkan_settings()
+local function vulkan_ready()
+    if not vk then return false end
+    for _,file in ipairs({'interpolate.vpy','vulkan_path.py','runtime.json'}) do
+        if not utils.file_info(utils.join_path(vulkan_dir,file)) then return false end
+    end
+    for _,suffix in ipairs({'4.25','4.26','4.26-large'}) do
+        local path=utils.join_path(vulkan_dir,'models/rife-v'..suffix..'_ensembleFalse/')
+        for _,name in ipairs({'flownet.param','flownet.bin'}) do
+            local info=utils.file_info(utils.join_path(path,name))
+            if not info or not info.is_file or info.size<=0 then return false end
+        end
+    end
+    return true
+end
+if vulkan_ready() then mp.set_property_number('user-data/cinema/vulkan-height',vk.height) end
 local models={
     ['4.25']={'rife_425.vpy','SDR · 4.25'},
     ['4.26']={'rife_426.vpy','SDR · 4.26'},
@@ -75,6 +101,7 @@ local function model_label(mode)
     if models[mode][3] and mode~='hdr10-quality' and source and source.w<=1920 and source.h<=1080 then
         name=name:gsub('1440p','1080p')
     end
+    if vk then name=name:gsub('(%d+)p',function(h) return math.min(tonumber(h),vk.height)..'p' end) end
     return name
 end
 local function label()
@@ -198,10 +225,11 @@ local function set_graph(name,strip,standalone)
         local info
         -- Rebuild a warm pool even if this branch was not initially cached.
         -- Explicit ACK failures still fall back to the original graph once.
-        if not standalone then info=prepare_pool(name) end
+        if not vk and not standalone then info=prepare_pool(name) end
         local wide=info or name~='hdr10-quality'
         chain[#chain+1]={name='vapoursynth',label='rife',params={
-            file='~~/rife/'..(info and 'cinema_pool.vpy' or model[1]),['user-data']=info,['buffered-frames']=wide and '6' or '4',
+            file='~~/rife/'..(vk and 'vulkan/interpolate.vpy' or info and 'cinema_pool.vpy' or model[1]),
+            ['user-data']=vk and name or info,['buffered-frames']=wide and '6' or '4',
             ['concurrent-frames']=wide and '4' or '2'}}
     elseif not had then return true end
     if loaded then hold_clock() end
@@ -242,6 +270,10 @@ local function choose(mode,s)
     if not s then return nil,'视频参数尚未就绪' end
     if s.w>7000 or s.h>3000 then return nil,'超出 4K 补帧范围，保留原始播放' end
     if s.gamma=='hlg' then return nil,'HLG 保留原生播放' end
+    if vk and s.dv then return nil,'Vulkan 保留原生杜比视界' end
+    if vk and (s.rate>31 or s.rate<10 or s.rate*2*number('speed')>62) then
+        return nil,'当前帧率或倍速不适合 Vulkan 2×，保留原始播放'
+    end
     local hdr=s.gamma=='pq'
     if s.dv then
         if mode=='auto' then return nil,'智能模式保留原生杜比视界' end
@@ -256,12 +288,15 @@ local function choose(mode,s)
         if s.rate>31 or s.rate<10 or s.rate*2*number('speed')>62 then
             return nil,'当前帧率或倍速不适合实时 2×，保留原始播放'
         end
+        if vk and vk.ai_fps<s.rate*number('speed')*1.2 then
+            return nil,'Vulkan 实测速度不足，保留原始播放'
+        end
         if hdr then return s.rate>26 and 'hdr10-balanced' or 'hdr10-ultra' end
         return '4.26'
     end
     if not models[mode] then return nil,'未知模式' end
     if (models[mode][3]==true)~=hdr then return nil,'补帧模式与片源不匹配，保留原生播放' end
-    if mode=='hdr10-quality' and (s.range~='limited' or s.w~=3840 or s.h~=2160) then
+    if not vk and mode=='hdr10-quality' and (s.range~='limited' or s.w~=3840 or s.h~=2160) then
         -- Legacy FP32 uses a different static engine for every geometry.
         return nil,'1152p 旧版适用于 3840×2160 限幅 PQ，请选智能或极致'
     end
@@ -532,7 +567,10 @@ end
 local function apply(mode,remember,restored)
     if not loaded then return end
     local ready=mp.command_native({'expand-path','~~/rife/sdr_trt_models/rife_4.26_mixed.onnx'})
-    if not utils.file_info(ready) then
+    if vk and not vulkan_ready() then
+        say('Vulkan 组件不完整，请重新运行自动配置')
+        return
+    elseif not vk and not utils.file_info(ready) then
         say('请先安装 VapourSynth、vs-mlrt 和 RIFE 模型，参见 Windows 说明')
         return
     end
@@ -626,6 +664,7 @@ local function status()
     local hz=number('display-fps')
     local detail='源 '..stream(input,'container-fps')..'\n→ VF '..stream(output,'estimated-vf-fps')
         ..(hz>0 and string.format(' · 屏幕 %.2f Hz',hz) or '')
+    if vk then detail=detail..'\nVulkan · '..vk.height..'p 上限 · '..vk.ai_fps..' AI fps' end
     local av=mp.get_property_number('avsync')
     detail=detail..string.format('\n渲染掉帧 %d · 解码掉帧 %d · A/V %s',number('frame-drop-count'),
         number('decoder-frame-drop-count'),av and string.format('%+.1f ms',1000*av) or '—')

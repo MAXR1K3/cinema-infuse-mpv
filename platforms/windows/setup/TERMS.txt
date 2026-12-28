@@ -1,0 +1,21 @@
+Cinema Player  /  增强组件与使用条款
+
+只在你确认后联网获取可选第三方组件。请先阅读对应上游的条款，仅在同意且符合用途时使用本工具。完整增强方案包含限制商用的模型，供个人非商业使用。此限制不改变 Cinema 原创代码本身的 GPLv3 授权。不接受这些条款时，请继续使用独立包的 Get-mpv.cmd 与基础播放器。
+
+本工具仅在当前目录准备便携运行环境和下载缓存，不安装驱动，不写系统 PATH。失败可以重试。TensorRT 失败时会尝试 Vulkan，再不足则仅使用着色器。首轮编译会占用显卡，建议先关闭游戏和其他视频。播放器默认关闭补帧，按 Ctrl+Alt+9 启用智能补帧。
+
+资源与许可清单
+
+• Python 3.13.12  https://www.python.org/downloads/release/python-31312/
+• mpv Windows 第三方构建  https://github.com/shinchiro/mpv-winbuild-cmake/releases/tag/20261210
+• VapourSynth  https://github.com/vapoursynth/vapoursynth
+• 着色器来源  https://github.com/dyphire/mpv-config
+• Ani4K / AniSD 权重采用 CC BY-NC 4.0，AnimeJaNai 为 CC BY-NC-SA 4.0。详情见同目录 shaders.json 和每个文件的原始说明。
+• DeepGHS 动画识别模型  https://huggingface.co/deepghs/anime_real_cls （OpenRAIL）
+• NVIDIA 与 RIFE 模型  https://github.com/AmusementClub/vs-mlrt/releases/tag/v15.16
+• TensorRT 10  https://docs.nvidia.com/deeplearning/tensorrt/10.x.x/reference/sla.html
+• CUDA  https://docs.nvidia.com/cuda/eula/index.html
+• Vulkan 插件和权重  https://github.com/styler00dollar/VapourSynth-RIFE-ncnn-Vulkan
+• 模型原项目  https://github.com/hzwer/ECCV2022-RIFE
+
+依赖版本、许可来源与散列详见 trt-sources.md、trt-assets.json、shaders.json 和 vulkan.py。请勿直接转发已经配置好的目录，其中可能含有本机状态、受限模型、第三方运行库、个人观看记录以及专用引擎。分享时请使用原始 ZIP。

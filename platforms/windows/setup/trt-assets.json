@@ -1,0 +1,83 @@
+{
+  "runtime": [
+    {
+      "name": "vsmlrt-windows-x64-tensorrt.v15.16.7z.001",
+      "url": "https://github.com/AmusementClub/vs-mlrt/releases/download/v15.16/vsmlrt-windows-x64-tensorrt.v15.16.7z.001",
+      "sha256": "9fe674f62b9d33a369e7bd6584052986af4c81b12a82b75e5d82aad7c06733cb",
+      "bytes": 2147483647
+    },
+    {
+      "name": "vsmlrt-windows-x64-tensorrt.v15.16.7z.002",
+      "url": "https://github.com/AmusementClub/vs-mlrt/releases/download/v15.16/vsmlrt-windows-x64-tensorrt.v15.16.7z.002",
+      "sha256": "387b295726bd159f5b4965d0ee8d55bb377f1d8a2add7f623324c60cece44a16",
+      "bytes": 528530525
+    }
+  ],
+  "models": [
+    {
+      "name": "rife_v4.25.7z",
+      "url": "https://github.com/AmusementClub/vs-mlrt/releases/download/external-models/rife_v4.25.7z",
+      "sha256": "172fe975c1775134bb87108e4ec6d1a89e861cc5d3be2ac23bf08afe5ed626b8",
+      "bytes": 21026388,
+      "onnx_sha256": "65c57a5e4abb17ad67faf35054291ac53affab0506d509d2e66698f6ecd75584"
+    },
+    {
+      "name": "rife_v4.26.7z",
+      "url": "https://github.com/AmusementClub/vs-mlrt/releases/download/external-models/rife_v4.26.7z",
+      "sha256": "dfdabd84a2a3db773f87604b8cc255e94a6a72f13550d910ccd3b4ee2606cd4f",
+      "bytes": 19591599,
+      "onnx_sha256": "af25762dfec02a4bbb949decea63988b01fa56c46c0ff9dc66ac8e2f12cbb661"
+    },
+    {
+      "name": "rife_v4.26_heavy.7z",
+      "url": "https://github.com/AmusementClub/vs-mlrt/releases/download/external-models/rife_v4.26_heavy.7z",
+      "sha256": "1e472e3f0309902440c2c9a6cb006ff44307248ace58c30a0ce87834c3670776",
+      "bytes": 21261063,
+      "onnx_sha256": "990ceae958e3da49a112125fa2ba3d1bcc361e97012e609492e37f33527d7955"
+    }
+  ],
+  "wheels": [
+    {
+      "name": "onnx-1.23.0-cp312-abi3-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/81/5a/766abb1411b9f9b06dc4e8fe9ff195d3b715535677c362ab3d950fa0e93f/onnx-1.23.0-cp312-abi3-win_amd64.whl",
+      "sha256": "70a2f930b221f9dbdff62704838ce8bf81442787b25048f8b9cdc9118168799e",
+      "bytes": 7872197
+    },
+    {
+      "name": "onnxconverter_common-1.16.0-py2.py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/4a/67/8dca1868a6e226f8d3f7d666cb6a48b79a60aad5267b16b24627cd8d9eb8/onnxconverter_common-1.16.0-py2.py3-none-any.whl",
+      "sha256": "df39ee96f17fff119dff10dd245467651b60b9e8a96020eb93402239794852f7",
+      "bytes": 89511
+    },
+    {
+      "name": "numpy-2.3.5-cp313-cp313-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/0c/88/e2eaa6cffb115b85ed7c7c87775cb8bcf0816816bc98ca8dbfa2ee33fe6e/numpy-2.3.5-cp313-cp313-win_amd64.whl",
+      "sha256": "00dc4e846108a382c5869e77c6ed514394bdeb3403461d25a829711041217d5b",
+      "bytes": 12779090
+    },
+    {
+      "name": "protobuf-6.33.5-cp310-abi3-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/55/75/bb9bc917d10e9ee13dee8607eb9ab963b7cf8be607c46e7862c748aa2af7/protobuf-6.33.5-cp310-abi3-win_amd64.whl",
+      "sha256": "3093804752167bcab3998bec9f1048baae6e29505adaf1afd14a37bddede533c",
+      "bytes": 437118
+    },
+    {
+      "name": "typing_extensions-4.15.0-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/18/67/36e9267722cc04a6b9f15c7f3441c2363321a3ea07da7ae0c0707beb2a9c/typing_extensions-4.15.0-py3-none-any.whl",
+      "sha256": "f0fa19c6845758ab08074a0cfa8b7aecb71c999ca73d62883bc25cc018c4e548",
+      "bytes": 44614
+    },
+    {
+      "name": "ml_dtypes-0.5.4-cp313-cp313-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/e1/8b/200088c6859d8221454825959df35b5244fa9bdf263fd0249ac5fb75e281/ml_dtypes-0.5.4-cp313-cp313-win_amd64.whl",
+      "sha256": "f21c9219ef48ca5ee78402d5cc831bd58ea27ce89beda894428bc67a52da5328",
+      "bytes": 212224
+    },
+    {
+      "name": "packaging-25.0-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/20/12/38679034af332785aac8774540895e234f4d07f7545804097de4b666afd8/packaging-25.0-py3-none-any.whl",
+      "sha256": "29572ef2b1f17581046b3a2227d5c611fb25ec70ca1ba8554b24b0e69331a484",
+      "bytes": 66469
+    }
+  ]
+}

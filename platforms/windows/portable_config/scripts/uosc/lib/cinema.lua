@@ -76,7 +76,8 @@ function C.quality_items(items)
         {title='超分辨率',items={}},{title='色彩与杜比视界',items={}},{title='播放状态',items={}}}
     local root,common={},{}
     local model=mp.command_native({'expand-path','~~/rife/sdr_trt_models/rife_4.26_mixed.onnx'})
-    local has_rife=model and require('mp.utils').file_info(model)
+    local height=mp.get_property_number('user-data/cinema/vulkan-height',0)
+    local has_rife=height>0 or model and require('mp.utils').file_info(model)
     if not has_rife then
         root[1]={title='智能补帧',glyph='auto_awesome',hint='未安装模型',
             value='show-text "请按增强指南配置 VapourSynth、vs-mlrt 和 RIFE 模型" 3500'}
@@ -117,6 +118,7 @@ function C.quality_items(items)
     local width,height=mp.get_property_number('width'),mp.get_property_number('height')
     if width and height then add('源分辨率',width..' × '..height) end
     add('视频编码',(mp.get_property('video-format') or ''):upper())
+    if height>0 then add('补帧后端','Vulkan · '..height..'p 上限') end
     add('当前补帧',has_rife and mp.get_property_native('user-data/cinema/rife-status','关闭') or '未安装模型')
     add('硬件解码',mp.get_property('hwdec-current'))
     add('源帧率',fps('container-fps'))

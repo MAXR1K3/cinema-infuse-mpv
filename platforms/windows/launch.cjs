@@ -17,7 +17,24 @@ function libraryOptions({project=path.resolve(__dirname,'../..'),args=[],env=pro
   const override=options['--mpv-exe']||env.MPV_EXE;
   const mpv=override||config.mpvExe||path.join(project,'runtime/windows/mpv.exe');
   const profile=options['--config-dir']||env.CINEMA_MPV_CONFIG||(!override&&config.mpvConfigDir)||'';
-  const base=profile||path.join(path.dirname(mpv),'portable_config');
+  // A tracked window must be the IPC owner, not the waiting desktop launcher.
+  const runtime=path.join(path.dirname(mpv),'CinemaRuntime');
+  const packaged=path.basename(mpv).toLowerCase()==='cinema-player.exe';
+  const player=packaged?path.join(runtime,'mpv.exe'):mpv;
+  const base=profile||path.join(path.dirname(player),'portable_config');
+  const runtimeVars={};
+  if(packaged){
+    const ready=path.join(runtime,'cinema-ready.json');
+    if(!fs.existsSync(ready)||JSON.parse(fs.readFileSync(ready,'utf8')).app!=='Cinema Player'||
+        !fs.statSync(player,{throwIfNoEntry:false})?.isFile())
+      throw Error('Run Cinema-Setup.exe before linking Cinema-Player.exe.');
+    const vs=path.join(runtime,'Lib','site-packages','vapoursynth');
+    if(fs.existsSync(path.join(vs,'vsscript.dll'))){
+      Object.assign(runtimeVars,{VSSCRIPT_PATH:path.join(vs,'vsscript.dll'),PYTHONHOME:runtime,
+        PYTHONNOUSERSITE:'1',PYTHONDONTWRITEBYTECODE:'1',PYTHONUTF8:'1',
+        PATH:[runtime,vs,path.join(vs,'plugins','vsmlrt-cuda'),env.PATH||env.Path||''].join(path.delimiter)});
+    }
+  }
   const port=Number(env.MPV_LIBRARY_PORT||config.port||7788);
   if(!fs.statSync(mpv,{throwIfNoEntry:false})?.isFile())
     throw Error('Select your existing player with npm start -- --mpv-exe "D:\\CinemaPlayer\\mpv.exe" --remember');
@@ -32,9 +49,9 @@ function libraryOptions({project=path.resolve(__dirname,'../..'),args=[],env=pro
     fs.writeFileSync(settings,JSON.stringify(saved,null,2)+'\n');
   }
   const directory=path.join(env.APPDATA||home,'CinemaInfuse');
-  return {directory,port,variables:{
+  return {directory,port,runtimeVars,variables:{
     MPV_LIBRARY_ROOT:env.MPV_LIBRARY_ROOT||config.libraryRoot||path.join(home,'Movies'),
-    MPV_EXE:mpv,CINEMA_MPV_CONFIG:profile,MPV_LIBRARY_PORT:String(port),
+    MPV_EXE:player,CINEMA_MPV_CONFIG:profile,MPV_LIBRARY_PORT:String(port),
     MPV_EMBY_URL:env.MPV_EMBY_URL||config.embyUrl||'https://example.invalid',
     MPV_EMBY_SESSION_FILE:env.MPV_EMBY_SESSION_FILE||path.join(directory,'emby-session.json'),
     MPV_LIBRARY_USER_DATA:env.MPV_LIBRARY_USER_DATA||path.join(directory,'user-data.json'),
@@ -47,9 +64,10 @@ function libraryOptions({project=path.resolve(__dirname,'../..'),args=[],env=pro
 
 if(require.main===module){
   if(process.platform!=='win32')throw Error('Use the macOS builder on macOS.');
-  const {directory,port,variables}=libraryOptions({args:process.argv.slice(2)});
+  const {directory,port,variables,runtimeVars}=libraryOptions({args:process.argv.slice(2)});
   fs.mkdirSync(directory,{recursive:true});
   Object.assign(process.env,variables);
+  require('../../apps/cinema/tracked-player.js').setRuntime(runtimeVars);
   require('../../apps/cinema/server.js');
   const url='http://127.0.0.1:'+port+'/';
   let attempts=0;

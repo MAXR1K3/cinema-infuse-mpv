@@ -882,8 +882,7 @@ function showDetail(item, hydrate = true) {
   $('#detail-back').textContent = dav && !item.fromDavShelf ? '← 返回 WebDAV' : view === 'person' ? '← 返回演职员作品' : '← 返回片库';
     action($('#detail-back'),'back');
   if(hydrate) {detailProgressRequest++;$('#detail-progress').hidden=true;$('#detail-restart').hidden=true;}
-  if(dav)$('#detail-subtitles').hidden=true;
-  else showSubtitlePanel(item, hydrate);
+  showSubtitlePanel(item, hydrate);
   $('#browse-page').hidden = true; $('#detail-page').hidden = false;
   const story = detailPresentation(item);
   const safeTitle=story.title?.trim() || '未命名作品';
@@ -941,7 +940,7 @@ function showDetail(item, hydrate = true) {
       input.addEventListener('change', () => {
         selectedSources.set(item.id, source.id);
         playbackMessage++;$('#detail-status').textContent='';
-        if(!dav)resetSubtitleSource(item.id);
+        resetSubtitleSource(item.id);
         $('#detail-progress').hidden=true;$('#detail-restart').hidden=true;
         action($('#detail-play'),'play',detailPresentation(item).playLabel);
         syncLaunchControls();loadDetailProgress(item)});

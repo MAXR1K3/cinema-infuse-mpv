@@ -37,3 +37,6 @@ config.local.json
 *.jsonl
 *.7z
 .cinema-mpv-*/
+.cinema-cache/
+.setup-*/
+CinemaRuntime*/

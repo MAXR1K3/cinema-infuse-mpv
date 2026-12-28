@@ -45,6 +45,9 @@ const progressStore = createProgressStore({directory:progressDirectory,onUpdate:
 const progressReports = new Map();
 const {createWindowRegistry,key:playerKey}=require('./player-windows');
 const players=createWindowRegistry();
+const subtitleDelivery=require('./subtitle-delivery').createDelivery({
+  players,subtitles,directory:path.join(path.dirname(USER_DATA),'subtitle-files')
+});
 const davProgress=require('./dav-progress').createDavProgress({webdav,store:progressStore,directory:progressDirectory});
 let items = [];
 let byId = new Map();
@@ -592,6 +595,70 @@ function json(res, status, value) {
   res.end(JSON.stringify(value));
 }
 
+function localSubtitleItem(item,basename){
+  const at=basename.match(/^(.*?)(?:\b|[._ -])(?:s(\d{1,3})[ ._-]*e|(\d{1,2})x)(\d{1,4})(?!\d)/i);
+  if(!at||item.type==='Episode')return item;
+  const title=at[1].replace(/[._]+/g,' ').trim();
+  return {...item,type:'Episode',seriesName:title||item.title,parentIndexNumber:Number(at[2]||at[3]),indexNumber:Number(at[4])};
+}
+async function searchForPlayer(input){
+  if(!Number.isSafeInteger(input.pid)||input.pid<1)throw Error('无效的播放器窗口');
+  const target=await players.subtitleTarget({pid:input.pid});
+  const [kind,server,userId,id]=JSON.parse(target.id);
+  if(kind==='emby'){
+    if(server!==embyUrl||userId!==embySession?.userId)throw Error('当前 Emby 账号已切换');
+    return searchForSubtitle('emby-'+id,input,target);
+  }
+  if(kind==='local')return searchForSubtitle(id,input,target);
+  if(kind!=='webdav')throw Error('当前来源不支持自动加载');
+  const connection=(await webdav.list()).find(c=>c.url===server&&c.username===userId);
+  if(!connection)throw Error('WebDAV 连接已断开');
+  return searchDavSubtitles(connection,id,input,target);
+}
+async function searchDavSubtitles(connection,file,input,target){
+  const owner=playerKey('webdav',connection.url,connection.username,file);
+  // Only a cached video item can be searched. Never forward a path or a WebDAV account.
+  const entry=await webdav.entry(connection.id,file);
+  if(!entry.video||entry.directory)throw Error('请选择 WebDAV 视频文件');
+  const basename=path.win32.basename(entry.name);
+  const item=localSubtitleItem(titleFromFile(basename),basename);
+  const id=createHash('sha256').update(owner).digest('hex');
+  const valid=async()=>(await webdav.list()).some(c=>c.id===connection.id&&
+    c.url===connection.url&&c.username===connection.username);
+  return runSubtitleSearch({id,item,owner,sourceId:target?.sourceId||'',target,valid},input,basename);
+}
+async function runSubtitleSearch(context,input,sourceName){
+  const language=input.language||'all';
+  if(!['all','chinese','bilingual'].includes(language))throw Error('字幕语言筛选无效');
+  const data=await subtitles.search(context.id,context.item,{language,query:input.query||'',sourceName});
+  if(!await context.valid())throw Error('播放账户已变更，请重试');
+  return MPV==='Infuse'?data:subtitleDelivery.ticketFor(data,{...context,language});
+}
+async function searchForSubtitle(id,input,target){
+  const local=byId.get(id);
+  const remote=embySession?embyById.get(id.startsWith('emby-')?id.slice(5):local?.embyId):null;
+  const item=remote||local;
+  if(!item||item.folder||['Series','Season','BoxSet','Folder','CollectionFolder'].includes(item.type))
+    throw Error('请先打开具体影片或单集');
+  const account=embySession,revision=creditAccountVersion;
+  const valid=()=>!remote||(account===embySession&&revision===creditAccountVersion);
+  const owner=local?playerKey('local','','',id):playerKey('emby',embyUrl,account.userId,item.embyId);
+  if(target&&owner!==target.id)throw Error('当前播放内容已变更');
+  const sourceId=target?.sourceId||input.sourceId||'';
+  const playback=remote?await playbackInfo(remote).catch(()=>null):null;
+  const source=playback?.sources.find(s=>s.id===(sourceId||playback.recommendedSourceId));
+  if(!target&&sourceId&&!source)throw Error('片源已失效，请重新打开详情');
+  const basename=path.basename(local?.path||'');
+  const context={...item,originalTitle:embyById.get(item.seriesId)?.originalTitle||item.originalTitle};
+  return runSubtitleSearch({id,item:local?localSubtitleItem(context,basename):context,owner,
+    sourceId:local?'':source?.id||sourceId,valid,target},input,
+    source?source.name+' '+(source.releaseName||''):basename);
+}
+
+function sendSubtitleFile(res,file){
+  res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':file.bytes.length,'Content-Disposition':`attachment; filename="subtitle.${file.filename.split('.').pop()}"; filename*=UTF-8''${encodeURIComponent(file.filename)}`,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+  return res.end(file.bytes);
+}
 async function main(req, res) {
   if (req.headers.host !== `127.0.0.1:${PORT}` && req.headers.host !== `localhost:${PORT}`) {
     return json(res, 403, { error: 'Local access only' });
@@ -648,6 +715,17 @@ async function main(req, res) {
     try{return json(res,200,await davProgress.progress(url.searchParams.get('id'),url.searchParams.get('path')));}
     catch{return json(res,404,{error:'暂时无法读取 WebDAV 进度'});}
   }
+  if(req.method==='POST' && url.pathname==='/api/webdav/subtitles'){
+    try{
+      const input=await readJson(req,16384),connection=await davProgress.connection(input.id);
+      if(input.resultId){
+        const owner=playerKey('webdav',connection.url,connection.username,input.path);
+        const id=createHash('sha256').update(owner).digest('hex');
+        return sendSubtitleFile(res,await subtitles.download(id,input.resultId));
+      }
+      return json(res,200,await searchDavSubtitles(connection,input.path,input));
+    }catch(error){return json(res,400,{error:error.code?'WebDAV 字幕暂不可用':error.message});}
+  }
   if(req.method==='POST' && url.pathname==='/api/webdav/play'){
     try{
       const input=await readJson(req,4*1024*1024),c=await davProgress.connection(input.id);
@@ -699,6 +777,15 @@ async function main(req, res) {
     await progressStore.poll();
     return json(res,200,await itemProgress(item,url.searchParams.get('source') || '',!!local));
   }
+  if(req.method==='POST' && ['/api/player/subtitles/search','/api/player/subtitles/apply'].includes(url.pathname)){
+    if(MPV==='Infuse')return json(res,400,{error:'当前播放器不支持直接载入'});
+    try{
+      const input=await readJson(req,4096);
+      if(!input||typeof input!=='object')return json(res,400,{error:'无效的字幕请求'});
+      const result=url.pathname.endsWith('/search')?await searchForPlayer(input):await subtitleDelivery.apply(input);
+      return json(res,200,result);
+    }catch(error){return json(res,409,{error:error.code?'播放器或本地字幕文件暂时不可用':error.message});}
+  }
   const subtitleRoute = url.pathname.match(/^\/api\/subtitles\/(emby-[a-z0-9_-]+|[a-f0-9]{20})(?:\/download\/(subhd-[a-z0-9]+))?$/i);
   if (req.method === 'GET' && subtitleRoute) {
     const id = subtitleRoute[1], local = byId.get(id);
@@ -709,18 +796,11 @@ async function main(req, res) {
     try {
       if (subtitleRoute[2]) {
         const file = await subtitles.download(id,subtitleRoute[2]);
-        res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':file.bytes.length,'Content-Disposition':`attachment; filename="subtitle.${file.filename.split('.').pop()}"; filename*=UTF-8''${encodeURIComponent(file.filename)}`,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
-        return res.end(file.bytes);
+        return sendSubtitleFile(res,file);
       }
-      const sourceId = url.searchParams.get('source') || '';
-      const playback = remote ? await playbackInfo(remote).catch(() => null) : null;
-      const source = playback?.sources.find(s => s.id === (sourceId || playback.recommendedSourceId));
-      if (sourceId && !source) return json(res,400,{error:'片源已失效，请重新打开详情'});
-      const parent = embyById.get(item.seriesId);
-      const context = { ...item, originalTitle:parent?.originalTitle || item.originalTitle };
-      const language = url.searchParams.get('language') || 'all';
-      if (!['all','chinese','bilingual'].includes(language)) return json(res,400,{error:'字幕语言筛选无效'});
-      return json(res,200,await subtitles.search(id,context,{query:url.searchParams.get('q') || '',language,sourceName:source ? `${source.name} ${source.releaseName || ''}` : path.basename(local?.path || '')}));
+      const input={sourceId:url.searchParams.get('source')||'',query:url.searchParams.get('q')||'',
+                   language:url.searchParams.get('language')||'all'};
+      return json(res,200,await searchForSubtitle(id,input));
     } catch (error) { return json(res,502,{error:error.message}); }
   }
   if (req.method === 'GET' && url.pathname === '/api/emby/seasons') {

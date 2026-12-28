@@ -65,6 +65,11 @@ local function copy(t) local o={} for k,v in pairs(t) do o[k]=v end return o end
 local function normalize(k) return k:gsub('\\','/'):lower() end
 local function prepare(root)
  local status=mp.get_property_native('user-data/cinema/rife-status','关闭')
+ local vk=mp.get_property_number('user-data/cinema/vulkan-height',0)
+ local function capped(text)
+  if vk==0 then return text end
+  return (text:gsub('(%d+)p',function(h) return math.min(tonumber(h),vk)..'p' end))
+ end
  local hints={['播放']=fmt_rate(state.speed),['窗口置顶']='Alt+t',['增强']=status=='关闭' and '补帧关闭' or status,
   ['画面']=mp.get_property('video-format',''):upper(),['播放速度']=fmt_rate(state.speed),
   ['解码方式']=mp.get_property('hwdec-current',''),['同步模式']=mp.get_property('video-sync','')}
@@ -118,12 +123,12 @@ local function prepare(root)
    local preset=hdr[first:match('rife_selector activate ([%w%-]+)')]
    if preset then
     it.display_name=preset[1]
-    it.hint=preset[2]
+    it.hint=capped(preset[2])
     local model=status:gsub('^智能 · ',''):gsub(' · 检测中$',''):gsub(' · 帧率波动$','')
-    local lowered=preset[3]:gsub('1440p','1080p')
-    it.active=model==preset[3] or model==lowered
+    local lowered=capped(preset[3]:gsub('1440p','1080p'))
+    it.active=model==capped(preset[3]) or model==lowered
     if model==lowered and lowered~=preset[3] then it.hint=it.hint:gsub('1440p','1080p') end
-   elseif k=='HDR 补帧' then it.hint='1080p – 1440p'
+   elseif k=='HDR 补帧' then it.hint=vk>0 and 'Vulkan · '..vk..'p 上限' or '1080p – 1440p'
    elseif k=='SDR 补帧' then it.hint='4.25  /  4.26'
    elseif k=='关闭 HDR RIFE' then it.display_name='关闭补帧'
    elseif first:find('rife_selector select ',1,true) then

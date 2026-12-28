@@ -689,3 +689,9 @@ dialog form .dialog-actions .primary {padding:10px 19px}
 #dav-folder-media .dav-folder-video :is(strong,small) {overflow-wrap:anywhere;white-space:normal;color:#e3e3ed}
 #dav-folder-media .dav-folder-video small {color:#b5b6be}
 #dav-folder-media>.text-button {color:var(--amber)}
+#detail-subtitles .subtitle-result-actions {gap:6px;grid-template-columns:repeat(2, minmax(0, 1fr));align-items:center}
+#detail-subtitles .subtitle-result-actions .subtitle-download {min-height:32px;padding:8px 10px;font-size:12px;white-space:nowrap}
+#detail-subtitles .subtitle-result-actions .subtitle-apply {grid-column:1/-1;width:100%;justify-content:center;color:#24170d;background:#ffc684;border-color:#ffc684;font-size:13px;font-weight:650}
+#detail-subtitles .subtitle-result-actions .subtitle-apply:hover {background:#ffd4a2}
+#detail-subtitles .subtitle-result-actions .subtitle-apply:disabled {opacity:.72;cursor:progress}
+@media(max-width:700px){#detail-subtitles .subtitle-result-actions {width:100%;display:flex;flex-wrap:wrap;justify-content:flex-start;gap:12px}#detail-subtitles .subtitle-result-actions .subtitle-apply {width:auto}}

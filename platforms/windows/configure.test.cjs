@@ -44,7 +44,8 @@ test('separate profile does not touch an existing mpv installation or require a 
   for(const file of fs.readdirSync(configDir,{recursive:true})){
     if(!/\.(lua|conf|vpy)$/i.test(file))continue;
     const body=fs.readFileSync(path.join(configDir,file),'utf8');
-    assert.doesNotMatch(body,/MPV_CINEMA_|@MPV_ROOT_POSIX@|127(?:%?\.0){2}%?\.1:7788|apps\/cinema|config\.local\.json/);
+    const checked=path.basename(file)==='cinema_subtitles.lua'?body.replaceAll('MPV_CINEMA_PLAYER',''):body;
+    assert.doesNotMatch(checked,/MPV_CINEMA_|@MPV_ROOT_POSIX@|127(?:%?\.0){2}%?\.1:7788|apps\/cinema|config\.local\.json/);
   }
 });
 
@@ -65,4 +66,28 @@ test('library only remembers an explicit link, preserving unrelated settings and
   assert.equal(run([]).variables.MPV_EXE,exe);
   run(['--mpv-exe',exe,'--remember']);
   assert.equal(run([]).variables.CINEMA_MPV_CONFIG,'');
+});
+
+test('linking Cinema-Player attaches the actual mpv process with its own VS paths',t=>{
+  const {root,settings,run}=setup(t);
+  const wrapper=path.join(root,'Cinema-Player.exe');
+  const runtime=path.join(root,'CinemaRuntime');
+  const vs=path.join(runtime,'Lib','site-packages','vapoursynth');
+  const player=path.join(runtime,'mpv.exe');
+  fs.writeFileSync(wrapper,'fixture');
+  const args=['--mpv-exe',wrapper,'--remember'];
+  assert.throws(()=>run(args),/Cinema-Setup/);
+  assert.equal(fs.existsSync(settings),false);
+  fs.mkdirSync(vs,{recursive:true});
+  fs.writeFileSync(player,'fixture');
+  fs.writeFileSync(path.join(runtime,'cinema-ready.json'),JSON.stringify({app:'Cinema Player'}));
+  fs.writeFileSync(path.join(vs,'vsscript.dll'),'fixture');
+  const result=run(args);
+  assert.equal(result.variables.MPV_EXE,player);
+  assert.equal(result.variables.MPV_HISTORY,path.join(runtime,'portable_config','files','watch_history.jsonl'));
+  assert.equal(result.runtimeVars.VSSCRIPT_PATH,path.join(vs,'vsscript.dll'));
+  assert.equal(result.runtimeVars.PYTHONHOME,runtime);
+  assert.equal(result.variables.PYTHONHOME,undefined);
+  assert.equal(run([]).variables.MPV_EXE,player);
+  assert.equal(JSON.parse(fs.readFileSync(settings,'utf8')).mpvExe,wrapper);
 });

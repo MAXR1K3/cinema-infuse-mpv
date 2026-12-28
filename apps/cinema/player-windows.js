@@ -79,6 +79,6 @@ function createWindowRegistry(send=ipc){
   pending.set(lock,job);
   try{return await job;} finally{pending.delete(lock);}
  }
- return {start};
+ return {start,subtitleTarget:criteria=>require('./subtitle-delivery').targetFor(windows,send,criteria)};
 }
 module.exports={pipeName,createWindowRegistry,key,ipc};

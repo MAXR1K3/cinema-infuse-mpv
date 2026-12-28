@@ -166,4 +166,4 @@ function createSubtitleService({ fetcher = fetch } = {}) {
   }
   return { search, download };
 }
-module.exports = { parseSubHD, rankSubtitles, createSubtitleService };
+module.exports = { parseSubHD, rankSubtitles, createSubtitleService, coordinates };

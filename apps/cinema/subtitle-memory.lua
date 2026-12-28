@@ -122,7 +122,7 @@ local function save()
     local data={version=1,files=files,selected=selected,pins=pins,style={},audio=selection('aid'),secondary=selection('secondary-sid'),
         delay=mp.get_property_number('sub-delay',0),visible=mp.get_property_bool('sub-visibility',true)}
     for _,key in ipairs(opts) do data.style[key]=now[key] end
-    write(file,data)
+    return write(file,data)
 end
 local function apply_style(values)
     for _,key in ipairs(opts) do
@@ -137,7 +137,13 @@ mp.register_script_message('forget-season',function()
         season={};mp.osd_message('已清除本季偏好，保留各集的字幕和手动选择',3)
     else mp.osd_message('本季偏好清除失败',3) end
 end)
-mp.register_event('start-file',function() active=false;loading=false end)
+local generation=0
+local generation_key='user-data/cinema/subtitle-generation'
+mp.register_event('start-file',function()
+    active=false;loading=false
+    generation=generation+1
+    mp.set_property_number(generation_key,0)
+end)
 mp.register_event('file-loaded',function()
     local media=mp.get_property('path');file=nil;missing={}
     local episode=mp.get_property_native('user-data/cinema/episode-subtitle','')
@@ -185,9 +191,34 @@ mp.register_event('file-loaded',function()
     for _,key in ipairs({'aid','sid','secondary-sid'}) do if not pins[key] then choose(key,season[key]) end end
     baseline=snapshot()
     loading=false
+    mp.set_property_number(generation_key,generation)
+end)
+-- The IPC registry checks the PID, account, version and media first. Reconfirm
+-- the live item in the player after network and archive work have finished.
+mp.register_script_message('load-verified',function(token,instance,index,media,filename,label)
+    local function reply(code)
+        mp.set_property('user-data/cinema/subtitle-result',token..':'..code)
+    end
+    if not active or loading or tonumber(instance)~=generation or mp.get_property('path')~=media
+        or mp.get_property_number('playlist-pos')~=tonumber(index) then return reply('changed') end
+    local function track_id()
+        for _,track in ipairs(mp.get_property_native('track-list',{})) do
+            local path=track['external-filename']
+            if track.type=='sub' and path and path:gsub('\\','/')==filename:gsub('\\','/') then return track.id end
+        end
+    end
+    if not track_id() then mp.command_native({'sub-add',filename,'select',label}) end
+    local id=track_id()
+    if not id then return reply('failed') end
+    mp.set_property_number('sid',id)
+    mp.set_property_bool('sub-visibility',true)
+    if mp.get_property_number('sid')~=id then return reply('failed') end
+    pins.sid=true
+    pins['sub-visibility']=true
+    reply(save() and 'ok' or 'unsaved')
 end)
 for _,property in ipairs({'track-list','aid','sid','secondary-sid'}) do mp.observe_property(property,'native',save) end
 for _,property in ipairs(opts) do mp.observe_property(property,'native',save) end
 mp.add_hook('on_unload',4,save)
-mp.register_event('end-file',function() active=false end)
+mp.register_event('end-file',function() active=false;mp.set_property_number(generation_key,0) end)
 mp.register_event('shutdown',save)

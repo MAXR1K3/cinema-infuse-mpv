@@ -1,6 +1,38 @@
 # Cinema Player · Windows x64
 
-## 直接播放
+## 一键配置
+
+Windows 10/11 x64 需要 .NET Framework 4.8 和系统的 curl、tar。请先安装适合设备的显卡驱动。下载 **Windows-x64.zip** 并完整解压到独立短路径，运行 `Cinema-Setup.exe`。界面列出显卡、显存、推荐方案和下载量。阅读 [增强组件条款](setup/TERMS.txt) 并同意后，点击「一键配置」。部分动画权重仅限非商用。需要基础模式时见下一节。
+
+| 方案 | 自动选择与验证 |
+| --- | --- |
+| TensorRT | 优先单张、显存约 6 GB 以上、驱动满足 CUDA 13 检测的 RTX。请留出至少 11 GiB 空间。使用独立 Python 3.13、VapourSynth R76、vs-mlrt 和三个 RIFE 模型，首次在本机转换和构建。 |
+| Vulkan | 其他显卡尝试 VapourSynth R82 与 ncnn Vulkan，逐设备实测生成速度并设置分辨率上限。较慢或不支持的设备会保留原始帧率。 |
+| 仅着色器 | 无需 AI 补帧时使用。三种方案都按清单获取着色器和本机动画识别模型。视觉识别不可用时依靠媒体标签。 |
+
+下载内容按 SHA-256 校验，缓存位于 `.cinema-cache`。配置器先在独立目录验证 mpv 出帧，再切换到 `CinemaRuntime`。出错时会尝试兼容方案，界面会标明部分完成。网络中断可以重试。自检使用短合成片，成功出帧不代表所有 4K HDR 内容都能实时播放。
+
+日常启动 **`Cinema-Player.exe`**，运行环境只传给子进程。增强模式的设置、观看记录和缓存位于 **`CinemaRuntime/portable_config`**。更换显卡后关闭播放器再运行配置器。重建时保留旧运行目录，并继承 `cinema.local.conf`、观看历史、断点和补帧偏好。自定义脚本和按键需另行迁移。请勿转发使用过的目录。
+
+### 在线字幕
+
+播放中按 **Ctrl+Shift+U** 或右键「字幕 → 搜索在线字幕」。可修改片名、补全 S02E03、切换语言。选中结果按回车会下载并载入。独立模式通过便携 Python 搜索 SubHD 和 OpenSubtitles。基础模式也可在 `portable_config/script-opts/cinema-subtitles.conf` 中用 `python=D:\Python313\python.exe` 指定可信的 Python 3.13 解释器。
+
+影院启动的受控播放窗口使用本机影院接口。网页在对应片源的字幕结果中点「载入播放器」即可切换，保留原站和手动下载入口。遇到同片多个窗口请在目标播放器中操作。影院会记住该版本的字幕选择。支持 SRT、ASS、SSA、VTT 及可读的 ZIP 包，遇到验证码、加密包或无法确定季集时请另选结果。检索会向第三方发送片名等关键词。仅使用获得授权的字幕。
+
+### 构建增强发行包
+
+开发者需在仓库根目录使用 Visual Studio 2022 x64 Native Tools、Windows SDK、.NET Framework、Node.js 22+、Python 3.12+ 以及含 VapourSynth4.h 的头文件目录。
+
+```bat
+platforms\windows\setup\build-setup.cmd "D:\VapourSynth\include"
+python platforms/windows/test_setup.py
+python tools/package_player.py --setup
+```
+
+以下手动步骤适用于基础模式或已有 mpv 的用户。
+
+## 基础模式
 
 完成解压后，请使用独立播放器 ZIP 根目录的 `Get-mpv.cmd`，或放入你自己的 Windows mpv.exe。双击 mpv.exe 即可播放。本地播放无需浏览器、影院服务器、Node.js 或用户账号。常见用法见 [快速上手](START-HERE.txt)。
 
@@ -58,9 +90,9 @@ node .\configure.cjs --mpv-root "$player" --extras "$extras" --vision-model "D:\
 
 编译生成的 CinemaVision 和 CinemaWindow 位于本地播放器 `portable_config/cinema-tools`。前者通过本机一次性管道接收 192×192 RGB 缩略图，在 Windows ML CPU 上分类。只对需要判断的常规 SDR 片源低频抽样，黑场和类型冲突采用保守策略。DV、HLG、超大画面走保护策略，不保证外部设备的动态元数据直通。可在 `script-opts/cinema-shader.conf` 中设置 `vision=no` 仅依赖标签，或设置 `enabled=no` 禁用智能选择。两者均不影响独立的补帧开关。
 
-## 可选 NVIDIA RIFE
+## 手动安装 NVIDIA RIFE
 
-默认关闭。在使用补帧前独立安装具有 VapourSynth 滤镜支持的 mpv、64 位 [VapourSynth](https://www.vapoursynth.com/)、[vs-mlrt](https://github.com/AmusementClub/vs-mlrt) 的 Python 模块与 TensorRT 后端，以及相匹配的驱动和运行库。该功能依赖可用的 `core.trt` 和接受 `video_in`、`container_fps` 的 mpv VapourSynth 接口。仅将 mpv.exe 复制到另一台电脑无法满足这些要求。AMD / Intel 设备可使用基础播放器和兼容着色器，此 TensorRT 路线仅支持 NVIDIA。
+默认关闭。手动配置时请先独立安装具有 VapourSynth 滤镜支持的 mpv、64 位 [VapourSynth](https://www.vapoursynth.com/)、[vs-mlrt](https://github.com/AmusementClub/vs-mlrt) 的 Python 模块与 TensorRT 后端，以及相匹配的驱动和运行库。该功能依赖可用的 `core.trt` 和接受 `video_in`、`container_fps` 的 mpv VapourSynth 接口。仅将 mpv.exe 复制到另一台电脑无法满足这些要求。AMD / Intel 设备可使用基础播放器和兼容着色器，此 TensorRT 路线仅支持 NVIDIA。
 
 将自己有权使用的 vs-mlrt RIFE v2 模型放在 vs-mlrt 的 `models/rife_v2` 目录内。准备脚本需要 `rife_v4.25.onnx`、`rife_v4.26.onnx` 和 `rife_v4.26_heavy.onnx`。请在独立的转换环境中运行。
 

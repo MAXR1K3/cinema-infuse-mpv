@@ -1,5 +1,6 @@
 """Build the portable Windows player from reviewed inputs only. No runtime download."""
 from pathlib import Path
+import argparse
 import hashlib
 import json
 import re
@@ -25,12 +26,46 @@ def encode(name, data):
     return text.encode('utf-8-sig' if name.endswith('.txt') else 'utf-8')
 
 
+def include_setup(entries, approved, helpers):
+    for src in approved:
+        if src.is_relative_to(WINDOWS / 'setup'):
+            name = 'Tuning/' + src.relative_to(WINDOWS).as_posix()
+            entries[name] = encode(name, src.read_bytes())
+    # Only the four project binaries built from the corresponding source tree.
+    for helper in ('Cinema-Setup.exe','CinemaCache.dll','CinemaVision.exe','CinemaWindow.exe'):
+        path = helpers / helper
+        if path.is_symlink() or not path.is_file() or path.stat().st_size>2048000:
+            raise SystemExit('Build native helpers before packaging: ' + helper)
+        data = path.read_bytes()
+        if data[:2] != b'MZ':
+            raise SystemExit('Invalid native input: ' + helper)
+        if helper == 'Cinema-Setup.exe':
+            entries[helper] = entries['Cinema-Player.exe'] = data
+        else:
+            entries['Tuning/bin/' + helper] = data
+    files = {}
+    for key, data in entries.items():
+        name = key
+        if key.startswith('Tuning/bin/'):
+            folder = 'rife' if key.endswith('.dll') else 'cinema-tools'
+            name = 'portable_config/' + folder + '/' + Path(key).name
+        elif (not key.startswith('portable_config/') or key.endswith('/')
+              or key == 'portable_config/cinema.local.conf'):
+            continue
+        files[key] = [name, hashlib.sha256(data).hexdigest()]
+    entries['Tuning/setup/package.json'] = json.dumps(
+        {'version':VERSION, 'files':files}, ensure_ascii=False, sort_keys=True, indent=2).encode('utf-8')
+
+
 def build():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--setup', action='store_true', help='include compiled Windows setup helpers')
+    args = parser.parse_args()
     if not re.fullmatch(r'\d+\.\d+\.\d+', VERSION):
         raise SystemExit('Invalid package version')
     approved = set(check())
     base = 'Cinema-Player-' + VERSION
-    output = ROOT / 'dist' / (base + '-Windows-x64.zip')
+    output = ROOT / 'dist' / (base + ('-Windows-x64.zip' if args.setup else '-Core.zip'))
     output.parent.mkdir(exist_ok=True)
     entries = {}
     with tempfile.TemporaryDirectory(prefix='cinema-player-') as tmp:
@@ -71,6 +106,8 @@ def build():
         if name == 'Tuning/README.md':
             data = data.replace(b'(portable_config/', b'(../portable_config/').replace(b'(START-HERE.txt)', b'(../START-HERE.txt)')
         entries[name] = encode(name, data)
+    if args.setup:
+        include_setup(entries, approved, ROOT / "dist/CinemaHelpers")
     required = ('mpv.conf', 'input.conf', 'cinema.local.conf', 'scripts/uosc/main.lua',
                 'scripts/uosc/LICENSE.LGPL', 'scripts/uosc/lib/cinema_icons.lua',
                 'scripts/rife_selector.lua', 'scripts/thumbfast.lua')
@@ -78,6 +115,9 @@ def build():
         if 'portable_config/' + item not in entries:
             raise SystemExit('Missing player component: ' + item)
     for name, data in entries.items():
+        # The optional subtitle adapter can check the launcher's public on/off flag only.
+        if name == 'portable_config/scripts/cinema_subtitles.lua':
+            data = data.replace(b'MPV_CINEMA_PLAYER', b'')
         if name.startswith('portable_config/') and any(key in data for key in
                 [b'MPV_CINEMA_', b'@MPV_ROOT_POSIX@', b'127.0.0.1:7788', b'apps/cinema', b'config.local.json']):
             raise SystemExit('Unexpected library reference in ' + name)

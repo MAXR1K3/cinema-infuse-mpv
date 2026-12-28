@@ -1,0 +1,202 @@
+{
+  "terms": {
+    "ArtCNN": "Ani4Kv2 and AniSD weights by Sirosky, CC BY-NC 4.0. MIT architecture. Noncommercial only. https://creativecommons.org/licenses/by-nc/4.0/",
+    "AnimeJaNai": "CC BY-NC-SA 4.0. Noncommercial only. See the embedded notices and https://github.com/the-database/mpv-upscale-2x_animejanai/blob/main/LICENSE",
+    "DeepGHS": "DeepGHS anime_real_cls mobilenetv3_v1.4_dist, OpenRAIL. https://huggingface.co/deepghs/anime_real_cls",
+    "FSRCNNX": "See upstream terms at https://github.com/igv/FSRCNN-TensorFlow",
+    "AMD_CAS": "See the license referenced by the shader at https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/v1.1.4/sdk/include/FidelityFX/gpu/cas/ffx_cas.h",
+    "adaptive-sharpen": "See the redistribution requirements in the original file header by bacondither.",
+    "LGPL-3.0-or-later": "GNU LGPL v3 or later. See the shader header.",
+    "MIT": "MIT. See the shader header."
+  },
+  "files": {
+    "vision": {
+      "url": "https://huggingface.co/deepghs/anime_real_cls/resolve/097a6c1e9e62866a435810c883a45a7cb2c7077d/mobilenetv3_v1.4_dist/model.onnx",
+      "sha256": "c02d68cc7f56dbcbcd4f41a10df190385c1f963f22c4eefb8d162869800ed3b0",
+      "bytes": 16821153,
+      "terms": "DeepGHS"
+    },
+    "shaders/Ani4K/Ani4Kv2_ArtCNN_C4F32_i2_CinemaD11.glsl": {
+      "url": "https://raw.githubusercontent.com/dyphire/mpv-config/8d822867822464142325c60cb9961dcdac99175d/shaders/Ani4k/Ani4Kv2_ArtCNN_C4F32_i2.glsl",
+      "sha256": "bd2aed6b1b66139e6ac2746b2d02edb72a68b92803a6b443955406083372e4fe",
+      "bytes": 803756,
+      "adapted_sha256": "c0a976e408ceed55a9042c76234a32ed2303eb6b148a070e875d7b02779aa1cc",
+      "terms": "ArtCNN"
+    },
+    "shaders/Ani4K/AniSD_ArtCNN_C4F32_i4_CinemaD11.glsl": {
+      "url": "https://raw.githubusercontent.com/dyphire/mpv-config/8d822867822464142325c60cb9961dcdac99175d/shaders/Ani4k/AniSD_ArtCNN_C4F32_i4.glsl",
+      "sha256": "0e18ec138d013c1fa8c9f24823cba475dbb531918e5b5640f42874035cd49c9f",
+      "bytes": 804202,
+      "adapted_sha256": "3ff4905b0d89696deda5e7a0b214cd13868b83cd2fcae16fdc8c2a4ffa5cd468",
+      "terms": "ArtCNN"
+    },
+    "shaders/Anime4K/glsl/Deblur/Anime4K_Deblur_DoG.glsl": {
+      "url": "https://raw.githubusercontent.com/dyphire/mpv-config/8d822867822464142325c60cb9961dcdac99175d/shaders/Anime4K/glsl/Deblur/Anime4K_Deblur_DoG.glsl",
+      "sha256": "c061d4e71e3edc54889aeaed8fbb92003cc48a58258e1d05dae0482eb56df058",
+      "bytes": 4551,
+      "terms": "MIT"
+    },
+    "shaders/Anime4K/glsl/Denoise/Anime4K_Denoise_Bilateral_Mode.glsl": {
+      "url": "https://raw.githubusercontent.com/dyphire/mpv-config/8d822867822464142325c60cb9961dcdac99175d/shaders/Anime4K/glsl/Denoise/Anime4K_Denoise_Bilateral_Mode.glsl",
+      "sha256": "1f20a48ff19bf50181ee1ad608defbcb9e5ad3c0d8d6760fd8e1834c194efcb4",
+      "bytes": 3821,
+      "terms": "MIT"
+    },
+    "shaders/Anime4K/glsl/Experimental-Effects/Anime4K_Darken_HQ.glsl": {
+      "url": "https://raw.githubusercontent.com/dyphire/mpv-config/8d822867822464142325c60cb9961dcdac99175d/shaders/Anime4K/glsl/Experimental-Effects/Anime4K_Darken_HQ.glsl",
+      "sha256": "57b1208494caf3103623b00c08399bc90449c8f7399185f2ccff85f8e020b7b4",
+      "bytes": 5980,
+      "terms": "MIT"
+    },
+    "shaders/Anime4K/glsl/Experimental-Effects/Anime4K_Thin_HQ.glsl": {
+      "url": "https://raw.githubusercontent.com/dyphire/mpv-config/8d822867822464142325c60cb9961dcdac99175d/shaders/Anime4K/glsl/Experimental-Effects/Anime4K_Thin_HQ.glsl",
+      "sha256": "a8843991d709c741b4e87f4b2f0b438d74342c073a969f9b8fe1e4c45e1fb473",
+      "bytes": 5961,
+      "terms": "MIT"
+    },
+    "shaders/Anime4K/glsl/Restore/Anime4K_Clamp_Highlights.glsl": {
+      "url": "https://raw.githubusercontent.com/dyphire/mpv-config/8d822867822464142325c60cb9961dcdac99175d/shaders/Anime4K/glsl/Restore/Anime4K_Clamp_Highlights.glsl",
+      "sha256": "a2a9bf7fbc1d75d09660ca2e701e4d7fb0cf5457b94da47e1825032fa2b3671a",
+      "bytes": 2795,
+      "terms": "MIT"
+    },
+    "shaders/Anime4K/glsl/Restore/Anime4K_Restore_CNN_Soft_M.glsl": {
+      "url": "https://raw.githubusercontent.com/dyphire/mpv-config/8d822867822464142325c60cb9961dcdac99175d/shaders/Anime4K/glsl/Restore/Anime4K_Restore_CNN_Soft_M.glsl",
+      "sha256": "71c0c2ecfd1edba74c2b35bc469d4a16b4cc1cb81ff5d055d31ad1fa2693eee0",
+      "bytes": 36015,
+      "terms": "MIT"
+    },
+    "shaders/Anime4K/glsl/Restore/Anime4K_Restore_CNN_Soft_UL.glsl": {
+      "url": "https://raw.githubusercontent.com/dyphire/mpv-config/8d822867822464142325c60cb9961dcdac99175d/shaders/Anime4K/glsl/Restore/Anime4K_Restore_CNN_Soft_UL.glsl",
+      "sha256": "7bc5e310bda50790ef2327931f505b99e2a49b9db58761ad7382d30d3c1c6772",
+      "bytes": 308872,
+      "terms": "MIT"
+    },
+    "shaders/Anime4K/glsl/Restore/Anime4K_Restore_CNN_Soft_VL.glsl": {
+      "url": "https://raw.githubusercontent.com/dyphire/mpv-config/8d822867822464142325c60cb9961dcdac99175d/shaders/Anime4K/glsl/Restore/Anime4K_Restore_CNN_Soft_VL.glsl",
+      "sha256": "cbda057f4530a76f7e79d6eab89caedc3f87a964fc6b9f16f6d004ee09387ab4",
+      "bytes": 144203,
+      "terms": "MIT"
+    },
+    "shaders/Anime4K/glsl/Upscale/Anime4K_Upscale_CNN_x2_S.glsl": {
+      "url": "https://raw.githubusercontent.com/dyphire/mpv-config/8d822867822464142325c60cb9961dcdac99175d/shaders/Anime4K/glsl/Upscale/Anime4K_Upscale_CNN_x2_S.glsl",
+      "sha256": "ba64b41076a75cd482005abc5ee17193494e29d957c111e0603c6d127519f59f",
+      "bytes": 18637,
+      "terms": "MIT"
+    },
+    "shaders/AnimeJaNai/AnimeJaNaiV3L1_HD_x2.glsl": {
+      "url": "https://raw.githubusercontent.com/dyphire/mpv-config/8d822867822464142325c60cb9961dcdac99175d/shaders/AnimeJaNai/AnimeJaNaiV3L1_HD_x2.glsl",
+      "sha256": "0ba611d9c24111913942bd3c3315e9ad94bfb11f044c9897b42ea7f71c909d4f",
+      "bytes": 590859,
+      "terms": "AnimeJaNai"
+    },
+    "shaders/igv/FSRCNNX_x1_16-0-4-1_distort.glsl": {
+      "url": "https://raw.githubusercontent.com/dyphire/mpv-config/8d822867822464142325c60cb9961dcdac99175d/shaders/igv/FSRCNNX_x1_16-0-4-1_distort.glsl",
+      "sha256": "4f466f285637686cc35f0094f2ec83a201031da9da94b2f72a60577c76c6995c",
+      "bytes": 235975,
+      "terms": "FSRCNNX"
+    },
+    "shaders/igv/FSRCNNX_x2_16-0-4-1.glsl": {
+      "url": "https://raw.githubusercontent.com/dyphire/mpv-config/8d822867822464142325c60cb9961dcdac99175d/shaders/igv/FSRCNNX_x2_16-0-4-1.glsl",
+      "sha256": "953fe2b01a91f4d619f0a1f5c4ab374ada46857e6633330fac763dccb45acfc4",
+      "bytes": 246376,
+      "terms": "FSRCNNX"
+    },
+    "shaders/igv/FSRCNNX_x2_8-0-4-1.glsl": {
+      "url": "https://raw.githubusercontent.com/dyphire/mpv-config/8d822867822464142325c60cb9961dcdac99175d/shaders/igv/FSRCNNX_x2_8-0-4-1.glsl",
+      "sha256": "6a6ff0c6c24edcab498b8a407f250b9bacda8e1c964a9408b4c992b1d2ce3504",
+      "bytes": 70707,
+      "terms": "FSRCNNX"
+    },
+    "shaders/igv/KrigBilateral.glsl": {
+      "url": "https://raw.githubusercontent.com/dyphire/mpv-config/8d822867822464142325c60cb9961dcdac99175d/shaders/igv/KrigBilateral.glsl",
+      "sha256": "8a4798abb77b83646fce0d71985ddfd14c9806e3be486e8fc7f5a5a8bd940cb0",
+      "bytes": 12188,
+      "terms": "LGPL-3.0-or-later"
+    },
+    "shaders/igv/SSimDownscaler.glsl": {
+      "url": "https://raw.githubusercontent.com/dyphire/mpv-config/8d822867822464142325c60cb9961dcdac99175d/shaders/igv/SSimDownscaler.glsl",
+      "sha256": "f46f4710a162d17058b9d82ed8610588b0c04d7be07cef6bf2a8c4077828f804",
+      "bytes": 5656,
+      "terms": "LGPL-3.0-or-later"
+    },
+    "shaders/igv/SSimSuperRes.glsl": {
+      "url": "https://raw.githubusercontent.com/dyphire/mpv-config/8d822867822464142325c60cb9961dcdac99175d/shaders/igv/SSimSuperRes.glsl",
+      "sha256": "a8b27115840c60045250411b375e0188000217258ad776eeb51724c97815460f",
+      "bytes": 5965,
+      "terms": "LGPL-3.0-or-later"
+    },
+    "shaders/igv/adaptive-sharpen.glsl": {
+      "url": "https://raw.githubusercontent.com/dyphire/mpv-config/8d822867822464142325c60cb9961dcdac99175d/shaders/igv/adaptive-sharpen.glsl",
+      "sha256": "d581544c0a3b8cbcfde10f95d13d4961fb66ccac8cef10e99fcbc83dedc1c882",
+      "bytes": 10618,
+      "terms": "adaptive-sharpen"
+    },
+    "shaders/igv/adaptive-sharpen_luma.glsl": {
+      "url": "https://raw.githubusercontent.com/dyphire/mpv-config/8d822867822464142325c60cb9961dcdac99175d/shaders/igv/adaptive-sharpen_luma.glsl",
+      "sha256": "0be4c7d7b7db2f25fd8c527158573662b9c7c81ea01259dc11a71bf5b9a852cc",
+      "bytes": 10449,
+      "terms": "adaptive-sharpen"
+    },
+    "shaders/nnedi3/nnedi3-nns128-win8x4.glsl": {
+      "url": "https://raw.githubusercontent.com/dyphire/mpv-config/8d822867822464142325c60cb9961dcdac99175d/shaders/nnedi3/nnedi3-nns128-win8x4.glsl",
+      "sha256": "1c4f57e23761470512ec3565e486b4321ef22125da2493b8edd4f4c02e045304",
+      "bytes": 224861,
+      "terms": "LGPL-3.0-or-later"
+    },
+    "shaders/nnedi3/nnedi3-nns128-win8x6.glsl": {
+      "url": "https://raw.githubusercontent.com/dyphire/mpv-config/8d822867822464142325c60cb9961dcdac99175d/shaders/nnedi3/nnedi3-nns128-win8x6.glsl",
+      "sha256": "fd0228cb5cfa9c39610fc1d476c8434c25752d813fd13270b065137a4775055c",
+      "bytes": 331721,
+      "terms": "LGPL-3.0-or-later"
+    },
+    "shaders/nnedi3/nnedi3-nns32-win8x4.glsl": {
+      "url": "https://raw.githubusercontent.com/dyphire/mpv-config/8d822867822464142325c60cb9961dcdac99175d/shaders/nnedi3/nnedi3-nns32-win8x4.glsl",
+      "sha256": "0d3cc667d84199d80719a879c835b076a5655c203bc16d3053085c1fac716b79",
+      "bytes": 61001,
+      "terms": "LGPL-3.0-or-later"
+    },
+    "shaders/nnedi3/nnedi3-nns32-win8x6.glsl": {
+      "url": "https://raw.githubusercontent.com/dyphire/mpv-config/8d822867822464142325c60cb9961dcdac99175d/shaders/nnedi3/nnedi3-nns32-win8x6.glsl",
+      "sha256": "bc4b2bc4e1b9c56b535eeb8a34a5c80a37b082f17ae8cd69d49673e3de4ee752",
+      "bytes": 88885,
+      "terms": "LGPL-3.0-or-later"
+    },
+    "shaders/nnedi3/nnedi3-nns64-win8x4.glsl": {
+      "url": "https://raw.githubusercontent.com/dyphire/mpv-config/8d822867822464142325c60cb9961dcdac99175d/shaders/nnedi3/nnedi3-nns64-win8x4.glsl",
+      "sha256": "31594b219c7f86dafe3d28df129c6c18c7d5613f1c952f52bcf00af15b4ea6de",
+      "bytes": 115541,
+      "terms": "LGPL-3.0-or-later"
+    },
+    "shaders/nnedi3/nnedi3-nns64-win8x6.glsl": {
+      "url": "https://raw.githubusercontent.com/dyphire/mpv-config/8d822867822464142325c60cb9961dcdac99175d/shaders/nnedi3/nnedi3-nns64-win8x6.glsl",
+      "sha256": "2f05dd451909bb9c80e6022298f0bec5a7191e3f6c3bb5ee0e7bafee3f4b0868",
+      "bytes": 169871,
+      "terms": "LGPL-3.0-or-later"
+    },
+    "shaders/other/AMD_CAS.glsl": {
+      "url": "https://raw.githubusercontent.com/dyphire/mpv-config/8d822867822464142325c60cb9961dcdac99175d/shaders/other/AMD_CAS.glsl",
+      "sha256": "e8228e7f12595e7e0dde836ad296230446390514d7bb815a462ae8e0b4822249",
+      "bytes": 3303,
+      "terms": "AMD_CAS"
+    },
+    "shaders/other/PixelClipper.glsl": {
+      "url": "https://raw.githubusercontent.com/dyphire/mpv-config/8d822867822464142325c60cb9961dcdac99175d/shaders/other/PixelClipper.glsl",
+      "sha256": "c81cc3beca7b30f7afe886ae964737801f2d821dc2824602c00bca81e4533bfc",
+      "bytes": 6481,
+      "terms": "MIT"
+    },
+    "shaders/ravu/ravu-lite-ar-r3.glsl": {
+      "url": "https://raw.githubusercontent.com/dyphire/mpv-config/8d822867822464142325c60cb9961dcdac99175d/shaders/ravu/ravu-lite-ar-r3.glsl",
+      "sha256": "cecfe945f292333f088bc14345d5e4094fa6a77d166bcfa6108c1f6e9371bccb",
+      "bytes": 127810,
+      "terms": "LGPL-3.0-or-later"
+    },
+    "shaders/ravu/ravu-zoom-ar-r3.glsl": {
+      "url": "https://raw.githubusercontent.com/dyphire/mpv-config/8d822867822464142325c60cb9961dcdac99175d/shaders/ravu/ravu-zoom-ar-r3.glsl",
+      "sha256": "eb0c3744af3615c99281a6ff74d1276a5cc7527a30a0bd54984aeb43d0cb2eea",
+      "bytes": 5236658,
+      "terms": "LGPL-3.0-or-later"
+    }
+  }
+}
