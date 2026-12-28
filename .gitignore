@@ -35,3 +35,5 @@ config.local.json
 *.secret
 *.pfx
 *.jsonl
+*.7z
+.cinema-mpv-*/

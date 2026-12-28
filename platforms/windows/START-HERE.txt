@@ -1,0 +1,54 @@
+Cinema Player 1.6.0  /  Windows x64
+
+先完整解压到独立、可写的文件夹，不要直接在压缩包里运行。
+日常播放只用 mpv 和 portable_config，不用网页、Node.js、账号或后台服务。
+
+01   开始播放
+
+     还没有 mpv
+     双击 Get-mpv.cmd，确认后从 GitHub 下载固定版本的第三方 mpv。
+     脚本会校验压缩包和 mpv.exe，不会修改系统关联、覆盖已有程序或自动运行。
+     需要可用的 Windows curl、tar、PowerShell。下载失败可走下面的手动方式。
+
+     已有 mpv
+     将可信、带 Lua 和 gpu-next 的 Windows mpv.exe 放在 Get-mpv.cmd 旁。
+     如果你使用的构建还需要 DLL，请同时保留其配套文件。不要覆盖原有配置。
+
+     双击 mpv.exe，再把视频拖进窗口。也可以直接把文件拖到 mpv.exe 上。
+     O 打开本地文件，空格暂停，右键打开菜单，长按右方向键临时倍速。
+     Q 保存进度并退出。多选文件拖入可使用播放列表。
+
+02   保留自己的播放环境
+
+     如需继续使用原有 mpv，只对本次播放指定 Cinema 的配置目录。
+     例如在 PowerShell 中运行下方命令，替换为你的路径。
+
+     & 'D:\原有播放器\mpv.exe' '--config-dir=D:\Cinema\portable_config' -- 'D:\影片\示例.mkv'
+
+     该参数只在本次启动选择 Cinema 配置，不会与原 mpv.conf 自动合并。
+     修改 portable_config\cinema.local.conf 可调整音轨、声道、字幕和硬解。
+     本地历史在 portable_config\files 内，断点在 portable_config\cache\watch_later 内。
+     升级时请备份个人设置和上述记录，不要把使用过的目录直接发给别人。
+
+03   接第三方片库
+
+     外部播放器路径指向本目录的 mpv.exe。片库管理进度时可传下面的参数。
+
+     --profile=cinema-external --start=120 -- "视频路径或直链"
+
+     把 120 换成实际起播秒数，或省略 --start 选项。请按对方软件要求替换片源占位符。
+     此模式关闭自动续播、退出保存和观看历史，播放结束退出。进度回传由调用方实现。
+     已知影片类型时可在 -- 之前加 --script-opts-append=cinema-shader-content=anime
+     或 --script-opts-append=cinema-shader-content=live。省略则自动判断。
+     不要在公开日志、快捷方式和示例中保存有访问令牌的播放链接。
+
+04   进一步调画质
+
+     默认使用 mpv 内置高质量缩放，支持 HDR / DV 保护逻辑和独立玻璃控件。
+     外部着色器、动画识别模型和 RIFE 运行时均为可选依赖，不随 ZIP 分发。
+     右键「画面」查看实际可用状态。增强工具和说明见 Tuning\README.md。
+     使用影院片库时，另下载完整源码并按首页说明连接这个播放器即可。
+
+项目与问题反馈    https://github.com/MAXR1K3/cinema-infuse-mpv
+mpv 下载与来源    https://mpv.io/installation/
+Cinema 原创代码采用 GPL-3.0-only。第三方许可见 LICENSE 和 THIRD-PARTY.md。

@@ -1,38 +1,58 @@
-# Cinema
+# Cinema Player
 
-**把本地电影、Emby 和 WebDAV 放在同一座私人影院。** 在 Windows 上用 mpv 播放，在 Apple 芯片 Mac 上交给 Infuse。
+**给 Windows 的独立 mpv 播放器。** 拖入影片即可播放，也可以把它设为自己片库的外部播放器。日常播放无需网页、Node.js、账号或后台服务。
 
-[![Cinema · 把电影，留给夜晚。点击下载 36 秒宣传片](docs/cinema.jpg)](https://github.com/MAXR1K3/cinema-infuse-mpv/releases/download/v1.5.6/Cinema-Trailer.mp4)
+**[下载独立播放器 ZIP · Windows x64](https://github.com/MAXR1K3/cinema-infuse-mpv/releases/download/v1.6.0/Cinema-Player-1.6.0-Windows-x64.zip)**　·　[画质增强与接入指南](platforms/windows/README.md)　·　[发布记录](https://github.com/MAXR1K3/cinema-infuse-mpv/releases)　·　[GPLv3](LICENSE)
 
-[观看宣传片 · 36 秒 / MP4](https://github.com/MAXR1K3/cinema-infuse-mpv/releases/download/v1.5.6/Cinema-Trailer.mp4) · [下载源码](https://github.com/MAXR1K3/cinema-infuse-mpv/releases/tag/v1.5.6) · [Windows 画质增强](platforms/windows/README.md) · [GPLv3](LICENSE)
+[![独立播放器实机截图，含玻璃控制栏、播放列表及时间轴预览](docs/player.jpg)](https://github.com/MAXR1K3/cinema-infuse-mpv/releases/download/v1.6.0/Cinema-Player-1.6.0-Windows-x64.zip)
 
-## 从选片到下一集
+## 从解压到播放
 
-- **选片**　翻海报、看演员的其他作品，按 Emby 原有分类筛选。WebDAV 支持识别电影和季集，匹配不到时仍可浏览原目录。
-- **选版本**　在详情页比较分辨率、动态范围、码率与音轨。同一部电影有多个片源时，可以自己决定播哪一个。
-- **接着看**　Windows 播放器记住进度和本地字幕选择。已知时长时，看到 95% 可以标记看完。支持剧集队列、接播提示和下一集推荐。
-- **调画面**　mpv 右键菜单展示智能着色器的判断。可按需启用本地画面识别、SDR / HDR 的 RIFE 补帧、时间轴预览及长按倍速。Dolby Vision 使用保护策略。
+1. 将独立 ZIP **完整解压**到单独的可写目录。请保留 `portable_config` 文件夹。
+2. 双击 `Get-mpv.cmd` 确认获取播放器内核，或将自己的 `mpv.exe` 放在脚本旁。ZIP 不含 mpv 二进制。脚本从 [mpv 安装页](https://mpv.io/installation/) 列出的第三方构建获取固定版本，分别校验压缩包和程序，不覆盖已有 mpv。
+3. 双击 `mpv.exe`，拖入影片或按 `O` 选片。右键打开菜单，空格暂停，按住右方向键临时倍速。日后直接运行 `mpv.exe`。
 
-![Cinema 片库首页，使用虚构片名和原创示例海报](docs/library.jpg)
+| 想要的体验 | 如何使用 |
+| --- | --- |
+| 直接看电影 | 玻璃控制栏、本地缩略图、进度记忆、字幕和音轨切换、内置高质量缩放，开箱可用。 |
+| 适配自己的音响、字幕和硬解 | 编辑 `portable_config/cinema.local.conf`。配置工具升级时保留该文件。 |
+| 已有 mpv，不想动原配置 | 通过 `--config-dir` 选择独立配置目录，只对本次启动生效。 |
+| 继续使用其他片库 | 将外部播放器指向 `mpv.exe`。由片库管理进度时增加 `--profile=cinema-external`。 |
+| 按片源智能增强 | 在 [增强指南](platforms/windows/README.md) 中选择性导入着色器、动画识别模型或 NVIDIA RIFE。未安装时使用内置缩放。 |
 
-宣传片使用演示片库和已配置增强资源的 Windows 播放器。项目不提供影视资源、媒体账号或在线服务密钥。
+## 接入现有播放环境
 
-## Windows 快速开始
-
-准备 [Node.js 22 或以上版本](https://nodejs.org/) 和支持 Lua、gpu-next 的 [mpv](https://mpv.io/installation/)。将 mpv 解压到可写的独立目录，例如 `D:\CinemaPlayer`。下载并解压本项目源码，在含有 `package.json` 的目录中运行以下命令。
+例如在 PowerShell 中让原有的 mpv 临时使用 Cinema 的控件和调优。请将路径换成实际位置。
 
 ```powershell
-node platforms/windows/configure.cjs --mpv-root "D:\CinemaPlayer"
-npm start
+& 'D:\ExistingMpv\mpv.exe' '--config-dir=D:\Cinema\portable_config' -- 'D:\Movies\Example.mkv'
 ```
 
-浏览器会打开 [本机影院](http://127.0.0.1:7788/)。在页面中登录自己的 Emby 或添加 WebDAV。默认读取用户目录下的 `Movies`，可在生成的 `config.local.json` 中修改 `libraryRoot` 和 `port`，重启生效。播放期间保持终端运行，按 Ctrl+C 停止服务。
+要由外部片库指定起播位置，可传入秒数。`cinema-external` 关闭自动续播、退出保存和本地观看历史，播放完成退出。需要进度回传时由调用方接入 mpv JSON IPC。播放地址应为本地文件或 mpv 可直接读取的直链。
 
-如果目标下已有 `portable_config`，请先备份或使用全新的 mpv 目录。安装器默认拒绝覆盖。账号、进度等运行数据位于 `%APPDATA%\CinemaInfuse`，部分播放历史保存在播放器目录。仅在本机使用服务，请勿直接映射到公网。
+```powershell
+& 'D:\Cinema\mpv.exe' --profile=cinema-external --start=120 -- 'D:\Movies\Example.mkv'
+```
 
-### 画质增强按需启用
+调用方知道内容类型时，可在 `--` 前增加 `--script-opts-append=cinema-shader-content=anime` 或 `live`。默认自动判断。HDR 和 Dolby Vision 保护优先。RIFE 默认关闭，需要独立配置 VapourSynth、vs-mlrt 和 NVIDIA TensorRT。实际效果取决于片源、显卡和驱动，不保证 DV 动态元数据直通。
 
-基础模式使用 mpv 内置缩放和系统字体。第三方字体、着色器、模型、播放器二进制和 GPU 引擎需要独立准备。请按 [Windows 分步指南](platforms/windows/README.md) 导入资源、构建原生工具或配置 VapourSynth、vs-mlrt 和 NVIDIA TensorRT。RIFE 默认关闭。实际速度取决于片源、显卡和驱动。此发布包不含 AMD 专用运行环境，也不保证 DV 动态元数据直通。
+## 可选的 Cinema 影院
+
+如果还需要统一浏览本地、Emby 和 WebDAV，可以再安装影院网页端。影院负责海报墙、片源版本、收藏追剧、字幕搜索、跨集进度和下一集推荐。独立播放器可随时单独使用。
+
+![Cinema 影院首页，虚构片库和原创示例海报](docs/library.jpg)
+
+[下载影院及播放器完整源码](https://github.com/MAXR1K3/cinema-infuse-mpv/releases/download/v1.6.0/Cinema-1.6.0-source.zip) · [观看 36 秒演示片](https://github.com/MAXR1K3/cinema-infuse-mpv/releases/download/v1.5.6/Cinema-Trailer.mp4)
+
+Windows 影院需要 [Node.js 22+](https://nodejs.org/)。解压完整源码，在含有 `package.json` 的目录中指定现有播放器。已有 `config.local.json` 的用户可以继续使用 `npm start`。
+
+```powershell
+npm start -- --mpv-exe "D:\Cinema\mpv.exe" --remember
+```
+
+仅本次使用时省略 `--remember`。配置与程序分开时可同时传 `--config-dir "D:\Cinema\portable_config"`。影院启动后会打开 [本机片库](http://127.0.0.1:7788/)。默认读取用户目录下的 `Movies`，可在 `config.local.json` 中修改 `libraryRoot` 和 `port`。按 Ctrl+C 停止影院服务。
+
+账号、进度等数据位于 `%APPDATA%\CinemaInfuse`，本地历史和断点保存在播放器配置目录。请勿直接将影院服务映射到公网，分享时只分发未使用的原始 ZIP。项目不提供影视资源、账号或服务密钥。
 
 ## macOS · Apple Silicon
 
@@ -59,6 +79,7 @@ python3 platforms/macos/build.py
 ```powershell
 npm test
 python tools/audit_publication.py
+python tools/package_player.py
 python tools/package_source.py
 ```
 

@@ -23,6 +23,7 @@ async function launchTrackedPlayer({executable,media,context,store,sourceId='',s
       '--script-opts-append=playlistmanager-resolve_url_titles=no','--script-opts-append=chapterskip-mode=none');
   }else args.push('--start='+Math.max(0,Number(startSeconds)||0),media);
   if(/^http:\/\/127\.0\.0\.1:\d+\/(?:stream\/emby-|api\/webdav\/stream\/)/.test(media)){
+    args.unshift('--script='+path.join(__dirname,'genre-bridge.lua'),'--script-opts-append=thumbfast-network=yes');
     args.unshift('--cache=yes','--cache-secs=150','--demuxer-max-bytes=512MiB','--cache-pause-wait=4');
   }
     args.unshift(...configurationArgs());

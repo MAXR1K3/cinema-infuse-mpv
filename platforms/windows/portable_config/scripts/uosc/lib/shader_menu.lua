@@ -173,8 +173,14 @@ function M.snapshot(items)
    for _,r in ipairs(other) do if r.active then hint='已选 '..r.display_name end end
    first[#first+1]={title='更多预设',glyph='tune',hint=hint,items=other,shader_page=true}
   end
-  first[#first+1]={title='单项调节',glyph='build',hint=selected and '进阶组合' or current,items=manual(raw,bypath),
-   footnote='单项可以叠加，选择预设可重置组合'}
+  local controls=manual(raw,bypath)
+  if #controls>0 then
+   first[#first+1]={title='单项调节',glyph='build',hint=selected and '进阶组合' or current,items=controls,
+    footnote='单项可以叠加，选择预设可重置组合'}
+  else
+   first[#first+1]={title='外部预设',glyph='layers',hint='未导入',
+    value='show-text "当前使用 mpv 内置缩放。可按增强指南导入可信着色器。" 3500'}
+  end
   item.items=first
   item.shader_page=true
   item.search_alias=mirror

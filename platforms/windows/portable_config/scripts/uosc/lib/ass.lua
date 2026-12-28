@@ -37,30 +37,18 @@ end
 ---@param size number
 ---@param name string
 ---@param opts? {color?: string; border?: number; border_color?: string; opacity?: number; clip?: string; align?: number}
--- Cinema: vanilla mpv has no uosc fonts. Use system glyphs until the
--- optional font files are present, never render Material ligatures as words.
+-- Cinema's portable package can render controls without additional fonts.
 local function has_font(name)
  return require('mp.utils').file_info(mp.command_native({'expand-path','~~/fonts/'..name}))~=nil
 end
 local icon_font,texture_font=has_font('uosc_icons.otf'),has_font('uosc_textures.ttf')
-local fallback={
- play_arrow='▶',pause='Ⅱ',replay_10='↶',forward_10='↷',skip_previous='◀',skip_next='▶',
- close='×',menu='☰',fullscreen='⛶',fullscreen_exit='◩',subtitles='字',graphic_eq='音',
- volume_up='♪',volume_off='×',volume_down='−',volume_mute='×',audiotrack='音',
- more_vert='⋮',more_horiz='…',check='✓',done='✓',chevron_right='›',chevron_left='‹',
- arrow_back='←',arrow_forward='→',arrow_upward='↑',arrow_downward='↓',search='⌕',
- folder='▣',folder_open='▣',playlist_play='☷',playlist_add='＋',queue_music='☷',
- library_books='章',movie='影',settings='⚙',tune='≡',palette='绘',speed='速',auto_awesome='✦',
- remove='−',add='＋',crop_square='□',push_pin='◆',expand_more='⌄',expand_less='⌃',
-}
+local vector_icon
+if not icon_font then vector_icon = require('lib/cinema_icons') end
 function ass_mt:icon(x, y, size, name, opts)
 	opts = opts or {}
+	if vector_icon then return vector_icon(self, x, y, size, name, opts) end
 	opts.font, opts.size, opts.bold = 'MaterialIconsRound-Regular', size, false
-	if not icon_font then
-  opts.font,opts.size='Microsoft YaHei UI',size*.70
-  name=fallback[name] or '·'
- end
- self:txt(x, y, opts.align or 5, name, opts)
+	self:txt(x, y, opts.align or 5, name, opts)
 end
 
 -- Text.

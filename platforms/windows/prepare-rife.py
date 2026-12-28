@@ -8,7 +8,7 @@ parser.add_argument('mpv_root',type=Path,help='Configured Windows mpv directory'
 args=parser.parse_args()
 target=args.mpv_root/'portable_config/rife/sdr_trt_models'
 if not (args.mpv_root/'portable_config/rife/cinema_pool.vpy').is_file():
- raise SystemExit('Run configure.cjs first')
+ raise SystemExit('Set up the player portable_config folder first')
 target.mkdir(parents=True,exist_ok=True)
 records=[]
 for model,file in [('4.25','rife_v4.25.onnx'),('4.26','rife_v4.26.onnx'),('4.26.heavy','rife_v4.26_heavy.onnx')]:

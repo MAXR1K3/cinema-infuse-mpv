@@ -917,6 +917,10 @@ function create_track_loader_menu_opener(opts)
 end
 
 function open_subtitle_downloader()
+	if not config.open_subtitles_api_key or config.open_subtitles_api_key == '' then
+		mp.osd_message('请先配置 OpenSubtitles API Key', 3)
+		return
+	end
 	local menu_type = 'download-subtitles'
 	---@type Menu
 	local menu

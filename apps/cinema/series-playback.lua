@@ -58,6 +58,15 @@ local function set_rife_season(path)
 end
 local function start_episode(data)
     current=data
+    -- Share only the basename UUID for this resolved item with the optional
+    -- genre bridge. The bridge validates the full queue and session before use.
+    if not q.localEntries and type(current.file)=='string' then
+        local id=current.file:match('[/\\]([%x%-]+)%.json$')
+        local index=index_of(mp.get_property('path',''))
+        if id and #id==36 and index then
+            mp.set_property('user-data/cinema/genre-session',id..'/'..index)
+        end
+    end
     set_rife_season(current.prefs)
     prefs=read(current.prefs) or {}
     if current.media then mp.set_property('stream-open-filename',current.media) end

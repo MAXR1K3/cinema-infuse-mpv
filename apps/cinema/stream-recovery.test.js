@@ -75,6 +75,9 @@ test('larger buffer is scoped to Cinema Emby and WebDAV streams',async()=>{
   };
   await launchTrackedPlayer({executable:'mpv',media,tracked:{file:'test.json'},spawnPlayer});
   assert.equal(args.includes('--demuxer-max-bytes=512MiB'),media.startsWith('http://127.0.0.1:7788/'));
+  const proxy=media.startsWith('http://127.0.0.1:7788/');
+  assert.equal(args.some(arg=>arg.startsWith('--script=') && arg.endsWith('genre-bridge.lua')),proxy);
+  assert.equal(args.includes('--script-opts-append=thumbfast-network=yes'),proxy);
   assert.equal(args.at(-1),media);
  }
 });

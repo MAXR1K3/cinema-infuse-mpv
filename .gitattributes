@@ -11,3 +11,4 @@
 *.png binary
 *.conf text eol=lf
 *.jpg binary
+platforms/windows/Get-mpv.cmd -text -eol whitespace=cr-at-eol

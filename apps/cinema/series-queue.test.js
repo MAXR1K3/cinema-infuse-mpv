@@ -50,7 +50,7 @@ test('real mpv native playlist, manual selection, resume, intro, credits, cross-
    try{const visit=await queue.open(req.url.split('/').pop(),JSON.parse(body).media);visits.push(visit);return res.end(JSON.stringify(visit));}
    catch(e){console.error('test resolver',e.message,req.url,body);res.writeHead(409);return res.end('{}');}
   }
-  if(!req.url.startsWith('/file/')){res.writeHead(404);return res.end();}
+  if(!req.url.startsWith('/stream/emby-')){res.writeHead(404);return res.end();}
   calls.push(req.url);
   const from=Number(/bytes=(\d+)/.exec(req.headers.range)?.[1]||0);
   res.writeHead(206,{'Content-Type':'audio/wav','Content-Length':wave.length-from,'Accept-Ranges':'bytes','Content-Range':'bytes '+from+'-'+(wave.length-1)+'/'+wave.length});res.end(wave.subarray(from));
@@ -61,9 +61,9 @@ test('real mpv native playlist, manual selection, resume, intro, credits, cross-
  queue=createSeriesQueue({directory:root,port,store});
  const rows=embyRows(ep(2,1,2),[ep(1,1,1),ep(2,1,2),ep(3,2,1),ep(4,0,1)]);
  const resolve=async row=>{
-  const id=row.item.embyId,context={kind:'emby',itemId:id,userId:'u',server:'fixture',item:row.item};
+  const id=row.item.embyId,context={kind:'emby',itemId:id,userId:'u',server:'fixture',item:{...row.item,genres:id==='2'?['Animation']:['Drama']}};
   const startSeconds=(await store.get(context,'source')).resumeSeconds||(id==='2'?14:0);
-  return {context,startSeconds,sourceId:'source',media:'http://127.0.0.1:'+port+'/file/'+id,chapters:id==='1'?[{time:0,marker:'IntroStart'},{time:5,marker:'IntroEnd'},{time:78,marker:'CreditsStart'}]:[]};
+  return {context,startSeconds,sourceId:'source',media:'http://127.0.0.1:'+port+'/stream/emby-'+id,chapters:id==='1'?[{time:0,marker:'IntroStart'},{time:5,marker:'IntroEnd'},{time:78,marker:'CreditsStart'}]:[]};
  };
  const initial=await resolve(rows[1]),tracked=await queue.start({rows,initial,scope:['test'],resolve});
  const pipe='\\\\.\\pipe\\cinema-series-'+randomUUID();
@@ -85,9 +85,12 @@ test('real mpv native playlist, manual selection, resume, intro, credits, cross-
  const position=(min,max)=>until(()=>get('time-pos'),n=>n>=min&&n<max,'time '+min);
  const at=i=>until(()=>get('playlist-pos'),n=>n===i,'index '+i);
  const snapshot=file=>JSON.parse(require('node:fs').readFileSync(file,'utf8'));
+ const hint=()=>get('user-data/cinema/content-hint');
  await position(13.9,15);
+ assert.equal(await hint(),'anime','initial metadata applies to the correct episode');
+ assert.equal(await get('user-data/cinema/genre-session'),'','session handle consumed before playback');
  const list=await get('playlist');assert.equal(list.length,4);assert.deepEqual(list.map(i=>i.title),rows.map(r=>r.title));
- assert.equal(list[1].current,true);assert(calls.every(s=>s==='/file/2'));assert.equal(visits.length,0);
+ assert.equal(list[1].current,true);assert(calls.every(s=>s==='/stream/emby-2'));assert.equal(visits.length,0);
  assert.match(list[1].filename,/\/stream\/emby-2\/series\//);
  const season=async key=>cmd('script-message-to','series_playback','season',key);
  await season('b');
@@ -100,6 +103,7 @@ test('real mpv native playlist, manual selection, resume, intro, credits, cross-
  await until(()=>visits.length,n=>n===1,'select earlier episode');
  await until(()=>get('media-title'),t=>t===rows[0].title,'title');
  await cmd('set_property','pause',false);await position(13.9,16); // The manually saved intro takes priority over episode markers.
+ assert.equal(await hint(),'','manual selection must clear the previous anime hint');
  assert.equal(await get('sub-delay'),2,'manual subtitle delay follows this season');
  assert.equal(snapshot(tracked.file).event,'stopped');
  assert(!snapshot(tracked.file).completed);
@@ -107,12 +111,14 @@ test('real mpv native playlist, manual selection, resume, intro, credits, cross-
  await until(()=>get('user-data/cinema/up-next'),cue=>cue?.credits && cue.seconds>0,'credits countdown');
  await at(1);
  await position(24.9,28);assert.equal(snapshot(visits[0].file).completed,true);
+ assert.equal(await hint(),'anime','auto-next resolves the fresh session for this episode');
  assert.equal(tracked.prefs,visits[0].prefs);
  assert.equal(snapshot(visits[1].prefs).introStart,0);
  assert.notEqual(visits[1].file,tracked.file);
  assert.equal(visits[1].subtitleFile,tracked.subtitleFile);
  await cmd('seek',89.3,'absolute+exact');await at(2);await position(.05,3);
  assert.equal(snapshot(visits[1].file).completed,true);
+ assert.equal(await hint(),'','next season must not inherit the previous anime hint');
  assert.notEqual(visits[1].prefs,visits[2].prefs);
  assert.equal(await get('sub-delay'),0,'subtitle delay must not leak into another season');
  await cmd('seek',89.4,'absolute+exact');await sleep(1150);

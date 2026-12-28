@@ -9,16 +9,6 @@ if not utils.file_info(exe) then return end
 local folder=os.getenv('CINEMA_SCREEN_STORE') or expand('~~/cache/cinema-window')
 local stat=utils.join_path(folder,'player-'..pid..'.txt')
 local first,busy,watch,closing=true,false,nil,false
-local tracked=os.getenv('MPV_CINEMA_PLAYER')=='1'
--- Cinema windows get a private pipe from the launcher. Standalone windows
--- honour a caller-provided pipe, never claim another instance's address.
-local function set_pipe()
-    if mp.get_property('input-ipc-server','')=='' then
-        local pipe='\\\\.\\pipe\\cinema-mpv-'..pid
-        local ok=mp.set_property('input-ipc-server',pipe)
-        if ok then mp.set_property('user-data/cinema/standalone-ipc','yes') end
-    end
-end
 local function run(action,fn)
     return mp.command_native_async({name='subprocess',args={exe,tostring(pid),action,folder},
         playback_only=false,capture_stdout=true,capture_stderr=true},function(ok,r)
@@ -121,4 +111,3 @@ mp.register_event('shutdown',function()
     closing=true
     if watch then mp.abort_async_command(watch);os.remove(stat) end
 end)
-if not tracked then set_pipe() end

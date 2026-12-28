@@ -5,18 +5,23 @@ local gp,gn,now=mp.get_property_native,mp.get_property_number,mp.get_time
 local genre=require('lib/shader_genre')
 local state_key='user-data/cinema/shader-status'
 local dv_key='user-data/cinema/shader-dv'
-local cfg={enabled=true,vision=true}
+local cfg={enabled=true,vision=true,content='auto'}
 require('mp.options').read_options(cfg,'cinema-shader')
 local files=require('mp.utils')
 for _,name in ipairs({'CinemaVision.exe','CinemaVision.onnx'}) do
  if not files.file_info(mp.command_native({'expand-path','~~/cinema-tools/'..name})) then cfg.vision=false end
 end
 local s,serial={},0
+-- Optional probes may be absent. Discard mpv's second error return before tonumber.
+local function dv_hint()
+ local value=gp(dv_key)
+ return tonumber(value) or 0
+end
 local function read_video()
  local src,out=gp('video-dec-params',{}),gp('video-params',{})
  local w,h=src.w or out.w,src.h or out.h
  if not w or not h or w<1 or h<1 then return end
- local dv=tonumber(gp(dv_key)) or 0
+ local dv=dv_hint()
  local pq,hlg,wide=false,false,false
  for _,p in ipairs({src,out}) do
   dv=math.max(dv,tonumber(p['dovi-profile']) or 0)
@@ -92,16 +97,18 @@ function M.install(api)
    local id=api.current()
    -- Retain unrecognised user chains on first launch.
    if not cfg.enabled or (not id and not s.inherit) then pin(id) end
-   s.hint=genre.animation()
+   -- Only explicit values are overrides. Unknown values retain automatic detection.
+   if cfg.content=='live' then s.hint='real'
+   elseif cfg.content=='anime' or genre.animation() then s.hint='anime' end
    settle()
   end
   if not v.can_sample or s.manual or s.limited then cancel() end
-  local kind=s.hint and 'anime' or s.kind
+  local kind=s.hint or s.kind
   local id,label=M.decide(v,kind,s.limited)
   if s.unsupported and (id=='Ani4K' or id=='AniSD') then id,label='NNEDI3+','动画 · 兼容缩放' end
   if not api.available(id) then
    id=api.available('NNEDI3+') and 'NNEDI3+' or 'native'
-   label='未安装对应着色器'
+   label=id=='native' and '内置高质量缩放' or '使用已安装的通用预设'
   end
   if not s.manual then
    if s.id~=id or api.key()~=s.expected then
@@ -137,7 +144,7 @@ function M.install(api)
   if cfg.enabled and s.inherit and api.current()~='NNEDI3+' then api.apply('NNEDI3+') end
  end)
  local function early_dv()
-  if cfg.enabled and not s.manual and (tonumber(gp(dv_key)) or 0)>0 and api.current() then
+  if cfg.enabled and not s.manual and dv_hint()>0 and api.current() then
    api.apply('native')
   end
  end
@@ -160,7 +167,7 @@ function M.install(api)
   mp.observe_property(p,'native',function() if s.loaded then schedule(.12) end end)
  end
  mp.observe_property('osd-dimensions','native',function()
-  if s.loaded and (s.hint or s.kind=='anime') then schedule(.55) end
+  if s.loaded and (s.hint=='anime' or s.kind=='anime') then schedule(.55) end
  end)
  mp.observe_property('glsl-shaders','native',function()
   if not s.loaded or s.manual or not s.expected or api.key()==s.expected then return end

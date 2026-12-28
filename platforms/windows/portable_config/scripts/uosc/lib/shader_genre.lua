@@ -1,6 +1,4 @@
--- High-confidence positive hints only. No network, library scans or writes.
--- Called from the shader selector after file-loaded. false includes "unknown".
-local utils = require('mp.utils')
+-- Local tags and an optional, already classified hint. Never read a library, URL or sidecar.
 local M = {}
 local labels = {}
 for word in ([[
@@ -44,73 +42,6 @@ local function tagged(s, folders)
     return false
 end
 
-local function unescape(s)
-    return (s:gsub('%%(%x%x)', function(n) return string.char(tonumber(n, 16)) end))
-end
-
-local function norm(s)
-    if type(s) ~= 'string' then return '' end
-    return (s:gsub('\\', '/'))
-end
-
-local uuid = ('%x'):rep(8)..('%-'..('%x'):rep(4)):rep(3)..'%-'..('%x'):rep(12)
-local loopback = '^(http://127%.0%.0%.1:%d+)'
-local key = 'user-data/cinema/genre-session'
-local cache_id, cache_result
-local function read_session(root, id, item_id)
-    -- Only a validated UUID under the launcher's own local progress directory.
-    local stem = root .. id
-    local f = io.open(stem .. '.session.json', 'rb')
-    if not f then return false end
-    local raw = f:read(262145)
-    f:close()
-    if not raw or #raw > 262144 then return false end
-    local data = utils.parse_json(raw)
-    if type(data) ~= 'table' or data.id ~= id or norm(data.file) ~= stem..'.json' then return false end
-    local ctx = data.context
-    if type(ctx) ~= 'table' then return false end
-    if item_id then
-        local item = ctx.item
-        return ctx.kind == 'emby' and ctx.itemId == item_id and type(item) == 'table'
-            and (genres(item.genres) or tagged(item.seriesName) or tagged(item.title))
-    end
-    if ctx.kind ~= 'webdav' or type(ctx.itemId) ~= 'string' or #ctx.itemId > 16384 then return false end
-    return tagged(unescape(ctx.itemId), true)
-end
-
-local function cinema(path)
-    if os.getenv('MPV_CINEMA_PLAYER') ~= '1' then return false end
-    local origin, route = path:match(loopback..'(/.*)$')
-    local expected = os.getenv('MPV_CINEMA_MEDIA_URL') or ''
-    if not origin or expected:sub(1, #origin+1) ~= origin..'/' then return false end
-    local file = norm(os.getenv('MPV_CINEMA_PROGRESS_FILE'))
-    local root, id = file:match('^(%a:/[^:]*/)('..uuid..')%.json$')
-    if not root or root:find('/../', 1, true) then return false end
-
-    local queue, index = route:match('/series/('..uuid..')/(%d+)$')
-    local item = route:match('^/stream/emby%-([^/?]+)')
-    if queue then
-        if norm(os.getenv('MPV_CINEMA_QUEUE_FILE')) ~= root..queue..'.queue.json' then return false end
-        if route ~= (item and '/stream/emby-'..item or '')..'/series/'..queue..'/'..index then return false end
-        local hint = mp.get_property_native(key)
-        if hint ~= nil then
-            id = hint:match('^('..uuid..')/'..index..'$')
-            if not id then return false end
-        elseif mp.get_property('stream-open-filename') ~= expected and mp.get_property('stream-path') ~= expected then
-            -- No bridge installed. Never reuse the first entry's data after a jump.
-            return false
-        end
-    elseif path ~= expected or not (item or route:match('^/api/webdav/stream/')) then
-        return false
-    end
-    local token = root..id..'/'..(item or 'dav')
-    if token ~= cache_id then
-        cache_result = read_session(root, id, item and unescape(item))
-        cache_id = token
-    end
-    return cache_result
-end
-
 local function detect()
     local path = mp.get_property('path', '')
     if path == '' then return false end
@@ -121,7 +52,7 @@ local function detect()
         end
     end
     if not path:find('://', 1, true) then return tagged(path, true) end
-    return cinema(path)
+    return mp.get_property_native('user-data/cinema/content-hint') == 'anime'
 end
 
 function M.animation()

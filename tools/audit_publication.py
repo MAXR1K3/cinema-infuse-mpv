@@ -15,13 +15,13 @@ TEXT = {
     '.js', '.cjs', '.json', '.html', '.css', '.md', '.txt', '.lua', '.vpy', '.py',
     '.conf', '.yml', '.yaml', '.glsl', '.lgpl', '.cmd', '.cpp', '.cs', '.sh', '.command',
 }
-IMAGES = {'docs/cinema.jpg', 'docs/library.jpg'}
+IMAGES = {'docs/cinema.jpg', 'docs/library.jpg', 'docs/player.jpg'}
 SENSITIVE = [
     re.compile(r'\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}|AKIA[A-Z0-9]{16})\b'),
     re.compile(r'-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----'),
     re.compile(r'(?i)https?://(?:192\.168\.|10\.\d+\.|172\.(?:1[6-9]|2\d|3[01])\.)'),
     re.compile(r'(?i)[a-z]:[\\/]+users[\\/]+(?!public[\\/])[\w.-]+[\\/]+'),
-    re.compile(r'(?i)(?:api[_-]?key|x-emby-token|access[_-]?token|password|secret)["\']?\s*[:=]\s*(?!embySession\.)["\']?[\w.+~/-]{16,}'),
+    re.compile(r'(?i)(?:api[_-]?key|x-emby-token|access[_-]?token|password|secret)["\']?\s*[:=]\s*(?!(?:embySession|options)\.)["\']?[\w.+~/-]{16,}'),
     re.compile(r'(?i)authorization:\s*(?:basic|bearer)\s+[a-z0-9/+._-]{16,}'),
 ]
 USERINFO = re.compile(r'(?i)https?://[^\s/@]+:[^\s/@]+@')
@@ -66,8 +66,12 @@ def check():
         patterns = list(SENSITIVE)
         if '.test.' not in name:
             patterns.append(USERINFO)
-        if path.suffix.lower() in {'.conf', '.lua'}:
+        if path.suffix.lower() == '.conf':
             patterns.append(OPTION)
+        if path.suffix.lower() == '.lua':
+            # Lua needs quotes around literal strings. An options.field expression
+            # is a variable reference, not a credential.
+            patterns.append(re.compile(r'''(?im)^\s*(?:\w*_)?(?:api_?key|token|password|secret)\s*=\s*["'][\w./+-]{3,}'''))
         for index, pattern in enumerate(patterns):
             matches = pattern.finditer(content)
             if '.test.' in name and pattern is SENSITIVE[2]:

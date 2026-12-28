@@ -316,6 +316,49 @@ end
 
 local mpv_path = options.mpv_path
 
+-- Cinema on Windows: an external media library may set any working directory.
+-- Never search that directory or PATH for a thumbnail executable.
+if is_windows then
+    local function executable(path)
+        if not path or not (path:match("^%a:[/\\]") or path:match("^[/\\][/\\]")) then return end
+        local info = mp.utils.file_info(path)
+        if info and info.is_file then return path end
+    end
+    local function running_mpv()
+        -- LuaJIT can find the actual player even with a separate --config-dir.
+        local ffi = require("ffi")
+        ffi.cdef[[
+            unsigned long __stdcall GetModuleFileNameW(void*, wchar_t*, unsigned long);
+            int __stdcall WideCharToMultiByte(unsigned int, unsigned long, const wchar_t*, int,
+                                             char*, int, const char*, int*);
+        ]]
+        local wide = ffi.new("wchar_t[32768]")
+        local count = ffi.C.GetModuleFileNameW(nil, wide, 32768)
+        if count == 0 or count >= 32768 then return end
+        local bytes = ffi.new("char[?]", count * 3)
+        local size = ffi.C.WideCharToMultiByte(65001, 0, wide, count, bytes, count * 3, nil, nil)
+        if size <= 0 then return end
+        local path = ffi.string(bytes, size)
+        if path:lower():match("[/\\]mpv%.exe$") then return executable(path) end
+    end
+    if mpv_path == "auto" or mpv_path == "mpv" or mpv_path == "" then
+        local ok, current = pcall(running_mpv)
+        mpv_path = ok and current or nil
+        if not mpv_path then
+            local home = mp.command_native({"expand-path", "~~home/"})
+            if home and home:lower():match("[/\\]portable_config[/\\]?$") then
+                mpv_path = executable(mp.utils.join_path(home, "../mpv.exe"))
+            end
+        end
+    else
+        mpv_path = executable(mpv_path)
+    end
+    if not mpv_path then
+        mp.msg.warn("Preview unavailable. Set an absolute mpv_path in script-opts/thumbfast.conf.")
+        return
+    end
+end
+
 if mpv_path == "mpv" then
     local frontend_name = mp.get_property_native("user-data/frontend/name")
     if frontend_name == "mpv.net" then

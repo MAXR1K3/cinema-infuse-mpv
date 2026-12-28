@@ -1,19 +1,26 @@
 'use strict';
-const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto');
+const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {adapt}=require('./artcnn.cjs');
-const source=path.join(__dirname,'portable_config');
+// The standalone tuning kit only refreshes the two generated menus and optional assets.
+const kit=fs.existsSync(path.join(__dirname,'templates','mpv.conf'));
+const source=path.join(__dirname,kit?'templates':'portable_config');
 const visionHash='c02d68cc7f56dbcbcd4f41a10df190385c1f963f22c4eefb8d162869800ed3b0';
 const fonts=['uosc_icons.otf','uosc_textures.ttf','NotoSansCJK-Bold.ttc','NotoSerifCJK-Bold.ttc'];
 const read=p=>fs.readFileSync(p,'utf8');
 const available=p=>fs.statSync(p,{throwIfNoEntry:false})?.isFile()===true;
 
-function configure({mpvRoot,extras,visionModel,force=false,home=os.homedir(),project=path.resolve(__dirname,'../..')}){
-  if(!mpvRoot || !path.isAbsolute(mpvRoot))throw Error('--mpv-root must be an absolute directory');
-  const root=path.resolve(mpvRoot),target=path.join(root,'portable_config');
-  if(!available(path.join(root,'mpv.exe')))throw Error('Install mpv.exe in --mpv-root first');
-  if(fs.existsSync(target)&&!force)throw Error('portable_config already exists. Back it up, then use --force to overlay.');
-  const settings=path.join(project,'config.local.json');
-  const previous=fs.existsSync(settings)?JSON.parse(read(settings)):{};
+// No access to library settings, environment variables or account data.
+function configure({mpvRoot,configDir,extras,visionModel,force=false}){
+  if(!!mpvRoot===!!configDir)throw Error('Use exactly one of --mpv-root or --config-dir');
+  if(!path.isAbsolute(mpvRoot||configDir))throw Error('Specify an absolute directory');
+  const target=configDir?path.resolve(configDir):path.resolve(mpvRoot,'portable_config');
+  if(kit&&!available(path.join(target,'scripts/uosc/lib/cinema.lua')))
+    throw Error('Point the tuning kit at an existing Cinema Player folder');
+  const relative=path.relative(source,target);
+  if(!relative||(!relative.startsWith('..'+path.sep)&&relative!=='..'&&!path.isAbsolute(relative)))
+    throw Error('Cannot write to the source template');
+  if(mpvRoot&&!available(path.join(mpvRoot,'mpv.exe')))throw Error('Install mpv.exe in --mpv-root first');
+  if(fs.existsSync(target)&&!force)throw Error('Config directory already exists. Back it up, then use --force to overlay.');
   const data=new Map(),assets=[],skipped=[];
   const file=rel=>path.join(target,rel);
   const has=rel=>data.has(rel)||available(file(rel));
@@ -21,7 +28,8 @@ function configure({mpvRoot,extras,visionModel,force=false,home=os.homedir(),pro
     if(!entry.isFile()||!/\.(?:lua|conf|lgpl|md|glsl|json|vpy|py)$/i.test(entry.name))continue;
     const input=path.join(entry.parentPath||entry.path,entry.name);
     const rel=path.relative(source,input).split(path.sep).join('/');
-    data.set(rel,read(input).replaceAll('@MPV_ROOT_POSIX@',()=>root.replaceAll('\\','/')));
+    if(rel==='cinema.local.conf'&&available(file(rel)))continue;
+    data.set(rel,read(input));
   }
   if(visionModel){
     const model=fs.readFileSync(visionModel);
@@ -59,7 +67,17 @@ function configure({mpvRoot,extras,visionModel,force=false,home=os.homedir(),pro
     const id=line.match(/\bapply-profile\s+([^\s;]+)/)?.[1];
     return (!id||allowed.has(id))&&shaderPaths(line).every(has);
   }).join('\n'));
-  for(const name of ['files/screen','cache/watch_later','rife/preferences','rife/trt_cache/sdr','cinema-tools']){
+  // Refuse to overlay a directory containing links to files outside the selected profile.
+  const directories=['files/screen','cache/watch_later','rife/preferences','rife/trt_cache/sdr','cinema-tools'];
+  for(const rel of [...data.keys(),...directories]){
+    let dest=target;
+    for(const segment of ['',...rel.split('/')]){
+      dest=path.join(dest,segment);
+      if(fs.lstatSync(dest,{throwIfNoEntry:false})?.isSymbolicLink())
+        throw Error('Cannot write through a link: '+rel);
+    }
+  }
+  for(const name of directories){
     fs.mkdirSync(file(name),{recursive:true});
   }
   for(const [rel,content] of data){
@@ -67,17 +85,20 @@ function configure({mpvRoot,extras,visionModel,force=false,home=os.homedir(),pro
     fs.mkdirSync(path.dirname(dest),{recursive:true});
     fs.writeFileSync(dest,content);
   }
-  fs.writeFileSync(settings,JSON.stringify({...previous,mpvExe:path.join(root,'mpv.exe'),
-    libraryRoot:previous.libraryRoot||path.join(home,'Movies'),port:previous.port||7788},null,2)+'\n');
-  return {target,settings,profiles:[...allowed],imported:assets.length,skipped,
+  return {target,profiles:[...allowed],imported:assets.length,skipped,
     icons:has('fonts/uosc_icons.otf'),vision:has('cinema-tools/CinemaVision.exe')&&has('cinema-tools/CinemaVision.onnx'),
     rifeModels:['4.25','4.26','4.26.heavy'].every(n=>has('rife/sdr_trt_models/rife_'+n+'_mixed.onnx'))};
 }
 if(require.main===module){
   try{
     const args=process.argv.slice(2);
+    const flags=['--mpv-root','--config-dir','--extras','--vision-model','--force'];
+    for(let i=0;i<args.length;i++){
+      if(!flags.includes(args[i]))throw Error('Unknown option: '+args[i]);
+      if(args[i]!=='--force')i++;
+    }
     function value(k){const i=args.indexOf(k);if(i<0)return;const v=args[i+1];if(!v||v.startsWith('--'))throw Error('Missing value for '+k);return v}
-    console.log(JSON.stringify(configure({mpvRoot:value('--mpv-root'),extras:value('--extras'),
+    console.log(JSON.stringify(configure({mpvRoot:value('--mpv-root'),configDir:value('--config-dir'),extras:value('--extras'),
       visionModel:value('--vision-model'),force:args.includes('--force')}),null,2));
   }catch(e){console.error(e.message);process.exitCode=1}
 }

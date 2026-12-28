@@ -75,6 +75,12 @@ function C.quality_items(items)
     local groups={{title='SDR 补帧',items={}},{title='HDR 补帧',items={}},
         {title='超分辨率',items={}},{title='色彩与杜比视界',items={}},{title='播放状态',items={}}}
     local root,common={},{}
+    local model=mp.command_native({'expand-path','~~/rife/sdr_trt_models/rife_4.26_mixed.onnx'})
+    local has_rife=model and require('mp.utils').file_info(model)
+    if not has_rife then
+        root[1]={title='智能补帧',glyph='auto_awesome',hint='未安装模型',
+            value='show-text "请按增强指南配置 VapourSynth、vs-mlrt 和 RIFE 模型" 3500'}
+    end
     for _,entry in ipairs(items) do
         local title,cmd=entry.title or '',tostring(entry.value or '')
         local index=4
@@ -83,7 +89,9 @@ function C.quality_items(items)
         elseif cmd:find('hdr10-',1,true) or title:find('HDR RIFE',1,true) then index=2
         elseif cmd:find('rife_selector',1,true) or entry.items and title:find('SDR',1,true) then index=1
         elseif cmd:find('apply-profile',1,true) or cmd:find('glsl-shaders',1,true) then index=3 end
-        if cmd:find('rife_selector off',1,true) and not title:find('HDR',1,true) then
+        if not has_rife and cmd:find('rife_selector',1,true) then
+            -- Do not offer inactive model choices in a plain installation.
+        elseif cmd:find('rife_selector off',1,true) and not title:find('HDR',1,true) then
             common[#common+1]={title='关闭补帧',value=entry.value,hint=entry.hint}
         elseif index==0 then
             -- Refresh each time. input.conf entries are shared with the main menu.
@@ -109,7 +117,7 @@ function C.quality_items(items)
     local width,height=mp.get_property_number('width'),mp.get_property_number('height')
     if width and height then add('源分辨率',width..' × '..height) end
     add('视频编码',(mp.get_property('video-format') or ''):upper())
-    add('当前补帧',mp.get_property_native('user-data/cinema/rife-status','关闭'))
+    add('当前补帧',has_rife and mp.get_property_native('user-data/cinema/rife-status','关闭') or '未安装模型')
     add('硬件解码',mp.get_property('hwdec-current'))
     add('源帧率',fps('container-fps'))
     add('滤镜输出',fps('estimated-vf-fps'))

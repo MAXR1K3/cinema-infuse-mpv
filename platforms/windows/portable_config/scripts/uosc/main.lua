@@ -18,6 +18,7 @@ local TimelineRail = require('lib/timeline_rail')
 --[[ OPTIONS ]]
 
 defaults = {
+	open_subtitles_api_key = '',
 	timeline_style = 'line',
 	timeline_line_width = 2,
 	timeline_size = 40,
@@ -176,7 +177,7 @@ local config_defaults = {
 }
 config = {
 	version = uosc_version,
-	open_subtitles_api_key = '',
+	open_subtitles_api_key = options.open_subtitles_api_key,
 	open_subtitles_agent = 'uosc v' .. uosc_version,
 	-- sets max rendering frequency in case the
 	-- native rendering frequency could not be detected
@@ -832,7 +833,7 @@ bind_command('subtitles', create_select_tracklist_type_menu_opener({
 	enable_prop = 'sub-visibility',
 	secondary = {prop = 'secondary-sid', icon = 'vertical_align_top', enable_prop = 'secondary-sub-visibility'},
 	load_command = 'script-binding uosc/load-subtitles',
-	download_command = 'script-binding uosc/download-subtitles',
+	download_command = config.open_subtitles_api_key ~= '' and 'script-binding uosc/download-subtitles' or nil,
 }))
 bind_command('audio', create_select_tracklist_type_menu_opener({
 	title = t('Audio'), type = 'audio', prop = 'aid', load_command = 'script-binding uosc/load-audio',
