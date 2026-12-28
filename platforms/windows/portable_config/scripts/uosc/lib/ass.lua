@@ -1,3 +1,4 @@
+local Cinema = require('lib/cinema')
 --[[ ASSDRAW EXTENSIONS ]]
 
 local ass_mt = getmetatable(assdraw.ass_new())
@@ -36,10 +37,30 @@ end
 ---@param size number
 ---@param name string
 ---@param opts? {color?: string; border?: number; border_color?: string; opacity?: number; clip?: string; align?: number}
+-- Cinema: vanilla mpv has no uosc fonts. Use system glyphs until the
+-- optional font files are present, never render Material ligatures as words.
+local function has_font(name)
+ return require('mp.utils').file_info(mp.command_native({'expand-path','~~/fonts/'..name}))~=nil
+end
+local icon_font,texture_font=has_font('uosc_icons.otf'),has_font('uosc_textures.ttf')
+local fallback={
+ play_arrow='▶',pause='Ⅱ',replay_10='↶',forward_10='↷',skip_previous='◀',skip_next='▶',
+ close='×',menu='☰',fullscreen='⛶',fullscreen_exit='◩',subtitles='字',graphic_eq='音',
+ volume_up='♪',volume_off='×',volume_down='−',volume_mute='×',audiotrack='音',
+ more_vert='⋮',more_horiz='…',check='✓',done='✓',chevron_right='›',chevron_left='‹',
+ arrow_back='←',arrow_forward='→',arrow_upward='↑',arrow_downward='↓',search='⌕',
+ folder='▣',folder_open='▣',playlist_play='☷',playlist_add='＋',queue_music='☷',
+ library_books='章',movie='影',settings='⚙',tune='≡',palette='绘',speed='速',auto_awesome='✦',
+ remove='−',add='＋',crop_square='□',push_pin='◆',expand_more='⌄',expand_less='⌃',
+}
 function ass_mt:icon(x, y, size, name, opts)
 	opts = opts or {}
 	opts.font, opts.size, opts.bold = 'MaterialIconsRound-Regular', size, false
-	self:txt(x, y, opts.align or 5, name, opts)
+	if not icon_font then
+  opts.font,opts.size='Microsoft YaHei UI',size*.70
+  name=fallback[name] or '·'
+ end
+ self:txt(x, y, opts.align or 5, name, opts)
 end
 
 -- Text.
@@ -96,8 +117,8 @@ function ass_mt:tooltip(element, value, opts)
 	opts.lines = opts.lines or 1
 	opts.color = opts.invert_colors and bg or fg
 	local offset = opts.offset or 2
-	local padding_y = round(opts.size / 6)
-	local padding_x = round(opts.size / 3)
+	local padding_y = round(opts.size * .31)
+	local padding_x = round(opts.size * .67)
 	local width = (opts.width_overwrite or text_width(value, opts)) + padding_x * 2
 	local height = opts.size * opts.lines + 2 * padding_y
 	local width_half, height_half = width / 2, height / 2
@@ -130,9 +151,11 @@ function ass_mt:tooltip(element, value, opts)
 
 	-- Draw
 	local ax, ay, bx, by = round(x - width_half), round(y - height_half), round(x + width_half), round(y + height_half)
-	self:rect(ax, ay, bx, by, {
-		color = opts.invert_colors and fg or bg, opacity = config.opacity.tooltip, radius = state.radius
-	})
+	if opts.invert_colors then
+		self:rect(ax,ay,bx,by,{color=fg,opacity=config.opacity.tooltip,radius=state.radius})
+	else
+		Cinema.panel(self,ax,ay,bx,by,math.min(state.radius,height/2),1,config.opacity.tooltip)
+	end
 	local func = opts.timestamp and self.timestamp or self.txt
 	func(self, x, y, 5, tostring(value), opts)
 	return {ax = element.ax, ay = ay, bx = element.bx, by = by}
@@ -197,7 +220,7 @@ end
 function ass_mt:rect(ax, ay, bx, by, opts)
 	opts = opts or {}
 	local border_size = opts.border or 0
-	local tags = '\\pos(0,0)\\rDefault\\an7\\blur0'
+	local tags = '\\pos(0,0)\\rDefault\\an7\\blur' .. (opts.blur or 0)
 	-- border
 	tags = tags .. '\\bord' .. border_size
 	-- colors
@@ -240,6 +263,7 @@ end
 ---@param char string Texture font character.
 ---@param opts {size?: number; color: string; opacity?: number; clip?: string; anchor_x?: number, anchor_y?: number}
 function ass_mt:texture(ax, ay, bx, by, char, opts)
+ if not texture_font then return end
 	opts = opts or {}
 	local anchor_x, anchor_y = opts.anchor_x or ax, opts.anchor_y or ay
 	local clip = opts.clip or ('\\clip(' .. ax .. ',' .. ay .. ',' .. bx .. ',' .. by .. ')')

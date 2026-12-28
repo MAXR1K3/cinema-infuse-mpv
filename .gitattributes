@@ -10,3 +10,4 @@
 *.icc binary
 *.png binary
 *.conf text eol=lf
+*.jpg binary

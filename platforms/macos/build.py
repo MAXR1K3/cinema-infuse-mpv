@@ -18,6 +18,8 @@ s='\n'.join(line for line in s.splitlines() if 'createPlaybackQueue' not in line
 lines={"const ROOT =":"const ROOT = process.env.MPV_LIBRARY_ROOT || path.join(require('node:os').homedir(),'Movies');","const MPV =":"const MPV = 'Infuse';","const HISTORY =":"const HISTORY = process.env.MPV_HISTORY || path.join(MAC_DATA,'legacy-history.jsonl');","const SESSION_FILE =":"const SESSION_FILE = process.env.MPV_EMBY_SESSION_FILE || path.join(MAC_DATA,'emby-session.json');","const USER_DATA =":"const USER_DATA = process.env.MPV_LIBRARY_USER_DATA || path.join(MAC_DATA,'user-data.json');","const WATCH_LATER=":"const WATCH_LATER=process.env.MPV_WATCH_LATER_DIR || path.join(MAC_DATA,'legacy-watch-later');"}
 s='\n'.join(next((value for prefix,value in lines.items() if line.startswith(prefix)),line) for line in s.splitlines())
 s=s.replace("path.join(process.env.APPDATA || __dirname,'mpv-cinema','webdav')","path.join(MAC_DATA,'webdav')").replace('Device="Windows"','Device="Mac"').replace('mpv-cinema-local','cinema-infuse-macos')
+s=s.replace("if(!tracked)tracked=await playbackQueue.start(initial);","")
+assert 'playbackQueue.' not in s and "require('./tracked-player')" not in s
 s=re.sub(r"const tracked=item.type==='Episode' \? await playbackQueue.start\([^\n]+",'const tracked=undefined;',s)
 s=re.sub(r"      const child=spawn\(MPV,[^\n]+\n      await new Promise\([^\n]+",'      await launchTracked(item.path,progressContext(item,true),{startSeconds:resumeSeconds});',s)
 needle="  const url = new URL(req.url, `http://127.0.0.1:${PORT}`);"
@@ -27,7 +29,7 @@ s=re.sub(r'\bMPV\b','INFUSE_APP',s)
 a=s.index('async function watchEvents()');b=s.index('async function recentIds()',a)
 s=s[:a]+"async function watchEvents(){\n const local=await progressStore.list({kind:'local'},{includeCompleted:true});\n const remote=embySession?await progressStore.list({kind:'emby',server:embyUrl,userId:embySession.userId},{includeCompleted:true}):[];\n return [...local.map(x=>({id:x.itemId,playedAt:Date.parse(x.watchedAt)})),...remote.map(x=>({id:'emby-'+x.itemId,playedAt:Date.parse(x.watchedAt)}))].filter(x=>Number.isFinite(x.playedAt)).sort((a,b)=>b.playedAt-a.playedAt).slice(0,40);\n}\n\n"+s[b:]
 p.write_text(s,encoding='utf-8',newline='\n')
-p=RES/'app/progress-store.js';s=p.read_text(encoding='utf-8');old='  return {startSession,poll,get,list,allowLegacy};';assert old in s
+p=RES/'app/progress-store.js';s=p.read_text(encoding='utf-8');old='  return {startSession,poll,get,list,allowLegacy,managedWrite};';assert old in s
 s=s.replace(old,"""  async function saveExternal(context,{positionSeconds,durationSeconds=0,sourceId=''}) {
     await init();const key=keyFor(context),prior=state.records[key] || {context,sources:{}};
     const duration=Number.isFinite(durationSeconds)&&durationSeconds>0?durationSeconds:0;
@@ -35,7 +37,7 @@ s=s.replace(old,"""  async function saveExternal(context,{positionSeconds,durati
     record.completed=isCompleted(record);prior.context=context;prior.latest=record;prior.sources[sourceId]=record;state.records[key]=prior;await persist();
     Promise.resolve(onUpdate({...context,sourceId},record,'stopped')).catch(()=>{});
   }
-  return {startSession,poll,get,list,allowLegacy,saveExternal};""");p.write_text(s,encoding='utf-8',newline='\n')
+  return {startSession,poll,get,list,allowLegacy,managedWrite,saveExternal};""");p.write_text(s,encoding='utf-8',newline='\n')
 for name in ['app.js','webdav-ui.js','index.html','subtitle-ui.js']:
  p=RES/'app'/name;s=p.read_text(encoding='utf-8').replace('mpv','Infuse').replace('Windows 当前用户','macOS 钥匙串').replace('请检查 Z: 盘连接','请检查设置中的本地影片目录').replace('播放中自动记忆进度','退出 Infuse 并返回后保存进度').replace('本机影库与 Emby · 使用原有 Infuse 播放配置','本机影库与 Emby · 通过 Infuse 播放');p.write_text(s,encoding='utf-8',newline='\n')
 plist={'CFBundleName':'Cinema Infuse','CFBundleDisplayName':'Cinema Infuse','CFBundleIdentifier':'local.cinema.infuse','CFBundleExecutable':'CinemaInfuse','CFBundlePackageType':'APPL','CFBundleShortVersionString':'1.0.0','CFBundleVersion':'1','CFBundleDevelopmentRegion':'zh_CN','LSMinimumSystemVersion':'11.0','LSUIElement':True,'NSHighResolutionCapable':True,'CFBundleIconFile':'Cinema.icns'}

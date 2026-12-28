@@ -1,5 +1,8 @@
+local Cinema = require('lib/cinema')
 local Element = require('elements/Element')
 local Button = require('elements/Button')
+local Dock = require('lib/dock')
+local UpNext = require('lib/upnext')
 local CycleButton = require('elements/CycleButton')
 local ManagedButton = require('elements/ManagedButton')
 local Speed = require('elements/Speed')
@@ -19,14 +22,50 @@ local Controls = class(Element)
 
 function Controls:new() return Class.new(self) --[[@as Controls]] end
 function Controls:init()
-	-- The dock is drawn after the timeline and before its interactive buttons.
-	Element.init(self, 'controls', {render_order = 5.5})
+	-- The panel is rendered below the timeline and interactive buttons.
+	Element.init(self, 'controls', {render_order = 4.9})
 	---@type ControlItem[] All control elements serialized from `options.controls`.
 	self.controls = {}
 	---@type ControlItem[] Only controls that match current dispositions.
 	self.layout = {}
 
 	self:init_options()
+	-- Release the caption area after a short pause. No changes to subtitle placement,
+	-- track selection or persisted properties, including manually positioned ASS.
+	self.read_timer=mp.add_timeout(2.4,function()
+		if not self.enabled or not state.pause or state.is_idle then return end
+		local function selected(prefix)
+			local sid=mp.get_property_native(prefix..'sid')
+			return tonumber(sid) and mp.get_property_native(prefix..'sub-visibility')~=false
+		end
+		if not (selected('') or selected('secondary-')) then return end
+		local from=self:get_visibility()
+		self.reading=true
+		update_margins()
+		if from>0 and not self:is_tweening() then
+			self:tween_property('forced_visibility',from,0,function() self.forced_visibility=nil end)
+		end
+		request_render()
+	end)
+	self.read_timer:kill()
+	self:register_disposer(function() self.read_timer:kill() end)
+	local function refresh() self:on_prop_pause() end
+	self:register_mp_event('file-loaded',refresh)
+	for _,prop in ipairs({'sid','secondary-sid','sub-visibility','secondary-sub-visibility'}) do
+		self:observe_mp_property(prop,refresh)
+	end
+end
+
+function Controls:on_prop_pause()
+	self.read_timer:kill()
+	self.reading=false
+	if state.pause and not state.is_idle then self.read_timer:resume() end
+	if Elements.top_bar then update_margins() end
+	request_render()
+end
+
+function Controls:is_persistent()
+	return not self.reading and Element.is_persistent(self)
 end
 
 function Controls:destroy()
@@ -38,13 +77,15 @@ function Controls:init_options()
 	-- Serialize control elements
 	local shorthands = {
 		['play-pause'] = 'cycle:pause:pause:no/yes=play_arrow?' .. t('Play/Pause'),
-		menu = 'command:menu_book:script-binding uosc/menu-blurred?' .. t('Menu'),
+		rate = 'command:speed:ignore?播放速度',
+		quality = 'command:tune:ignore?画质增强',
+		menu = 'command:menu:script-binding uosc/menu-blurred?播放菜单',
 		subtitles = 'command:closed_caption:script-binding uosc/subtitles#sub>1?' .. t('Subtitles'),
 		audio = 'command:graphic_eq:script-binding uosc/audio#audio>1?' .. t('Audio'),
 		['audio-device'] = 'command:speaker:script-binding uosc/audio-device?' .. t('Audio device'),
 		video = 'command:smart_display:script-binding uosc/video#video>1?' .. t('Video'),
-		playlist = 'command:list_alt:script-binding uosc/playlist#playlist>1?' .. t('Playlist'),
-		chapters = 'command:library_books:script-binding uosc/chapters#chapters>1?' .. t('Chapters'),
+		playlist = 'command:playlist_play:script-binding uosc/playlist#playlist>1?' .. t('Playlist'),
+		chapters = 'command:view_list:script-binding uosc/chapters?' .. t('Chapters'),
 		['editions'] = 'command:movie_filter:script-binding uosc/editions#editions>1?' .. t('Editions'),
 		['stream-quality'] = 'command:high_quality:script-binding uosc/stream-quality?' .. t('Stream quality'),
 		['open-file'] = 'command:folder:script-binding uosc/open-file?' .. t('Open file'),
@@ -216,6 +257,16 @@ function Controls:init_options()
 		end
 
 		if control.element then
+			control.element.cinema_key = item.config
+			if item.config == 'rate' then control.element.on_click = Cinema.rate_menu end
+			if item.config == 'quality' then
+				control.element.on_click=Cinema.quality_menu
+				local element=control.element
+				element:observe_mp_property('user-data/cinema/rife-status','string',function(_,v)
+					element.rife_status=v
+					request_render()
+				end)
+			end
 			for _, prop in ipairs(disposition_props) do
 				control.element:observe_mp_property(prop, function() self:reflow() end)
 			end
@@ -306,149 +357,44 @@ function Controls:register_badge_updater(badge, element)
 end
 
 function Controls:get_visibility()
-	return Elements:v('speed', 'dragging') and 1 or Elements:maybe('timeline', 'get_is_hovered')
-		and -1 or Element.get_visibility(self)
+	if not self.enabled or state.is_idle then return 0 end
+	if self.volume_pressed then return 1 end
+	local timeline=Elements.timeline
+	if timeline and timeline.enabled and timeline.pressed then return 1 end
+	return math.max(Element.get_visibility(self), timeline and timeline.enabled and Element.get_visibility(timeline) or 0)
 end
 
 function Controls:render()
-	if not self.enabled then return end
-	local visibility = self:get_visibility()
-	if visibility <= 0 or self.bx <= self.ax or self.by <= self.ay then return end
-
-	local inset = round(8 * state.scale)
-	local radius = round(23 * state.scale)
-	local ass = assdraw.ass_new()
-	ass:rect(self.ax - inset, self.ay - inset, self.bx + inset, self.by + inset, {
-		color = '201810', border = 1, border_color = '988A77', radius = radius,
-		opacity = {primary = visibility * 0.97, border = visibility * 0.24},
-	})
+	local a=self:get_visibility()
+	if a<=0 and not UpNext.active() then return end
+	local ass,g=assdraw.ass_new(),Cinema.geometry()
+	if a>0 then Dock.draw(self,ass,g,a) end
+	if UpNext.active() then UpNext.draw(ass,g) end
 	return ass
 end
 
 function Controls:update_dimensions()
-	local window_border = Elements:v('window_border', 'size', 0)
-	local size = round(options.controls_size * state.scale)
-	local spacing = round(options.controls_spacing * state.scale)
-	local margin = round(options.controls_margin * state.scale)
-
-	-- Disable when not enough space
-	local available_space = display.height - window_border * 2 - Elements:v('top_bar', 'size', 0)
-		- Elements:v('timeline', 'size', 0)
-	self.enabled = available_space > size + 10
-
-	-- Reset hide/enabled flags
-	for c, control in ipairs(self.layout) do
-		control.hide = false
-		if control.element then control.element.enabled = self.enabled end
+	local g=Cinema.geometry()
+	self.ax,self.bx,self.by=0,display.width,display.height
+	self.ay=Elements:v('timeline','size',0)>0 and g.ay or round(g.cy-36*g.s)
+	self.enabled=self.ay>Elements:v('top_bar','by',0)+6 and g.bx-g.ax>64*g.s
+	for _,c in ipairs(self.layout) do
+		if c.element then c.element.enabled=self.enabled and not state.is_idle end
 	end
-
-	if not self.enabled then return end
-
-	-- Container
-	self.bx = display.width - window_border - margin
-	self.by = Elements:v('timeline', 'ay', display.height - window_border) - margin
-	self.ax, self.ay = window_border + margin, self.by - size
-
-	-- Controls
-	local available_width, statics_width = self.bx - self.ax, 0
-	local min_content_width = statics_width
-	local max_dynamics_width, dynamic_units, spaces, gaps = 0, 0, 0, 0
-
-	-- Calculate statics_width, min_content_width, and count spaces & gaps
-	for c, control in ipairs(self.layout) do
-		if control.sizing == 'space' then
-			spaces = spaces + 1
-		elseif control.sizing == 'gap' then
-			gaps = gaps + control.scale * control.ratio
-		elseif control.sizing == 'static' then
-			local width = size * control.scale * control.ratio + (c ~= #self.layout and spacing or 0)
-			statics_width = statics_width + width
-			min_content_width = min_content_width + width
-		elseif control.sizing == 'dynamic' then
-			local spacing = (c ~= #self.layout and spacing or 0)
-			statics_width = statics_width + spacing
-			min_content_width = min_content_width + size * control.scale * control.ratio_min + spacing
-			max_dynamics_width = max_dynamics_width + size * control.scale * control.ratio
-			dynamic_units = dynamic_units + control.scale * control.ratio
-		end
-	end
-
-	-- Hide secondary actions first; never lose the primary play action before
-	-- optional track/navigation controls on a small window.
-	if min_content_width > available_width then
-		local candidates = {}
-		for i, control in ipairs(self.layout) do
-			if control.sizing ~= 'gap' and control.sizing ~= 'space' then
-				candidates[#candidates + 1] = {index = i, priority = control.priority or 30}
-			end
-		end
-		table.sort(candidates, function(a, b)
-			return a.priority == b.priority and a.index > b.index or a.priority < b.priority
-		end)
-		for _, candidate in ipairs(candidates) do
-			local control = self.layout[candidate.index]
-
-			control.hide = true
-			if control.element then control.element.enabled = false end
-			if control.sizing == 'static' then
-				local width = size * control.scale * control.ratio
-				min_content_width = min_content_width - width - spacing
-				statics_width = statics_width - width - spacing
-			elseif control.sizing == 'dynamic' then
-				statics_width = statics_width - spacing
-				min_content_width = min_content_width - size * control.scale * control.ratio_min - spacing
-				max_dynamics_width = max_dynamics_width - size * control.scale * control.ratio
-				dynamic_units = dynamic_units - control.scale * control.ratio
-			end
-			if min_content_width < available_width then break end
-		end
-	end
-
-	-- A centered, content-sized floating dock. Keep the outer rectangle separate
-	-- from the control coordinates so the background never spans the whole video.
-	local current_x = self.ax
-	if spaces == 0 then
-		local padding = round(12 * state.scale)
-		local dock_content_width = math.min(available_width - padding * 2,
-			statics_width + max_dynamics_width + size * gaps)
-		self.ax = round((display.width - dock_content_width) / 2 - padding)
-		self.bx = self.ax + dock_content_width + padding * 2
-		available_width = dock_content_width
-		current_x = self.ax + padding
-	end
-	local width_for_dynamics = available_width - statics_width
-	local empty_space_width = width_for_dynamics - max_dynamics_width
-	local width_for_gaps = math.min(empty_space_width, size * gaps)
-	local individual_space_width = spaces > 0 and ((empty_space_width - width_for_gaps) / spaces) or 0
-
-	for c, control in ipairs(self.layout) do
-		if not control.hide then
-			local sizing, element, scale, ratio = control.sizing, control.element, control.scale, control.ratio
-			local width, height = 0, 0
-
-			if sizing == 'space' then
-				if individual_space_width > 0 then width = individual_space_width end
-			elseif sizing == 'gap' then
-				if width_for_gaps > 0 then width = width_for_gaps * (ratio / gaps) end
-			elseif sizing == 'static' then
-				height = size * scale
-				width = height * ratio
-			elseif sizing == 'dynamic' then
-				height = size * scale
-				width = max_dynamics_width < width_for_dynamics
-					and height * ratio or width_for_dynamics * ((scale * ratio) / dynamic_units)
-			end
-
-			local bx = current_x + width
-			if element then element:set_coordinates(round(current_x), round(self.by - height), bx, self.by) end
-			current_x = element and bx + spacing or bx
-		end
-	end
-
+	if self.enabled then Cinema.layout(self,g) end
 	Elements:update_proximities()
 	request_render()
 end
 
+function Controls:on_global_mouse_move()
+	if self.volume_pressed then Dock.set_volume(self,cursor.x) end
+end
+function Controls:on_global_mouse_leave() self.volume_pressed=false end
+
+function Controls:on_prop_speed()
+	if self.last_rate and self.last_rate~=state.speed and not state.is_idle then self:flash() end
+	self.last_rate=state.speed
+end
 function Controls:on_dispositions() self:reflow() end
 function Controls:on_display() self:update_dimensions() end
 function Controls:on_prop_border() self:update_dimensions() end

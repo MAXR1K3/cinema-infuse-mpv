@@ -39,7 +39,7 @@ test('episode detail separates the series synopsis from the episode synopsis; mo
     else if(req.url.includes('/emby/Users/u2/Items?') && req.url.includes('PersonIds=actor1')) data={Items:[{Id:'correct',Name:'正确作品',Type:'Movie',People:[{Id:'actor1',Name:'演员'}]},{Id:'wrong',Name:'同名演员作品',Type:'Movie',People:[{Id:'other',Name:'演员'}]}],TotalRecordCount:2};
     else if(req.url.startsWith('/emby/Items/actor1/Images/Primary')){res.setHeader('Content-Type','image/png');res.end(Buffer.from([137,80,78,71]));return;}
     else if (req.url.startsWith('/emby/Users/u2/Items?')) data = { Items: [
-      { Id: 'ep1', Name: '第二集', Type: 'Episode', Overview: '本集简介', Path: 'Z:/Movies/episode-demo.mkv', IsFolder: false },
+      { Id: 'ep1', Name: '第二集', Type: 'Episode', Overview: '本集简介', Path: 'D:/ExampleMedia/episode-demo.mkv', IsFolder: false },
       { Id: 'movie1', Name: '系列电影第一部', Type: 'Movie', Overview: '本片简介', IsFolder: false }
     ], TotalRecordCount: 2 };
     else if (req.url === '/emby/Users/u2/Items/ep1') data = { Id: 'ep1', Name: '第二集', Type: 'Episode', Overview: '本集简介', SeriesId: 'series1', SeriesName: '山海故事', IsFolder: false };

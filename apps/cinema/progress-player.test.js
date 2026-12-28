@@ -26,7 +26,7 @@ test('real mpv saves a seek, survives quit/reopen, and marks EOF instead of leav
   let store=createProgressStore({directory});
   async function player(start=0) {
     const pipe=process.platform === 'win32' ? `\\\\.\\pipe\\cinema-proof-${randomUUID()}` : path.join(root,randomUUID()+'.sock');
-    const tracked=await launchTrackedPlayer({executable,media,context,store,startSeconds:start,spawnPlayer:(exe,args,options)=>spawn(exe,['--no-config','--vo=null','--ao=null','--terminal=no','--force-window=no','--idle=yes','--pause=yes',`--input-ipc-server=${pipe}`,...args],{...options,windowsHide:true})});
+    const tracked=await launchTrackedPlayer({executable,media,context,store,startSeconds:start,spawnPlayer:(exe,args,options)=>spawn(exe,['--no-config','--vo=null','--ao=null','--terminal=no','--force-window=no','--idle=yes','--pause=yes',`--input-ipc-server=${pipe}`,...args.filter(s=>!/^--(?:idle|input-ipc-server|config-dir)=/.test(s))],{...options,windowsHide:true})});
     const child=tracked.child;
     child.ref(); // The test runner must wait for exit even after the launcher detaches it.
     t.after(()=>{if(child.exitCode === null) child.kill()});

@@ -1,3 +1,4 @@
+local Cinema = require('lib/cinema')
 local Element = require('elements/Element')
 
 ---@alias ButtonProps {icon: string; on_click?: function; is_clickable?: boolean; anchor_id?: string; active?: boolean; badge?: string|number; foreground?: string; background?: string; tooltip?: string}
@@ -39,52 +40,80 @@ function Button:render()
 	cursor:zone('primary_click', self, function() self:handle_cursor_click() end)
 
 	local ass = assdraw.ass_new()
-	local is_clickable = self.is_clickable and self.on_click ~= nil
-	local is_hover = self.proximity_raw <= 0
-	local foreground = self.active and self.background or self.foreground
-	local background = self.active and self.foreground or self.background
-	local background_opacity = self.active and 1 or config.opacity.controls
-	-- The transport action stays identifiable even against a bright video frame.
-	-- Keep its state icon (play/pause) while using the same accent as the timeline.
-	local is_transport = self.primary_transport == true
+	local is_hover = not cursor.hidden and self.proximity_raw<=0
+	local key=self.cinema_key or ''
+	local is_transport=self.primary_transport==true
+	local x0,y0,x1,y1=self.ax,self.ay,self.bx,self.by
+	local cx,cy,r=(x0+x1)/2,(y0+y1)/2,(y1-y0)/2
+	local background,foreground=bg,self.active and config.color.match or fg
+	local quality=key=='quality'
+	local active_model=quality and self.rife_status and (self.rife_status:find('HDR ',1,true) or self.rife_status:find('SDR ',1,true))
+	local s=Cinema.geometry().s
 	if is_transport then
-		foreground = '1F2509' -- #09251F on the transport action
-		background = 'C3DB67' -- #67DBC3 accent, ASS uses BGR
-		background_opacity = 1
+		foreground='1D1917'
+		local fill=is_hover and 'F7FBFF' or 'F4F4F5'
+		local rr=r-(is_hover and 0 or 1.5*s)
+		ass:circle(cx,cy+1.6*s,rr+1.2*s,{color='050404',opacity=.40*visibility,blur=2.2*s})
+		ass:circle(cx,cy,rr+2*s,{color=fg,opacity=(is_hover and .30 or .075)*visibility})
+		ass:circle(cx,cy,rr,{color=fill,border=.8*s,border_color='FFFFFF',
+			opacity={primary=.965*visibility,border=.86*visibility}})
+	elseif is_hover or (self.active and key~='fullscreen') or active_model or (key=='rate' and state.speed~=1) then
+		local hot=self.active and key~='fullscreen' or active_model or (key=='rate' and state.speed~=1)
+		local ink=hot and config.color.match or 'FFFFFF'
+		ass:rect(x0+1*s,y0+1*s,x1-1*s,y1-1*s,{color=ink,border=.65*s,border_color=ink,
+			opacity={primary=(is_hover and .18 or .12)*visibility,border=(is_hover and .22 or .08)*visibility},radius=r-s})
 	end
-
-	if is_hover and is_clickable and not is_transport and not self.active then
-		background_opacity = 0.16
+	if is_hover and self.tooltip then
+		local anchor={ax=x0,ay=Elements:v('controls','ay',y0)-8,bx=x1,by=y1}
+		local tip=self.tooltip
+		if quality then tip='画质增强  ·  补帧'..(self.rife_status and '  '..self.rife_status or '') end
+		if key=='chapters' then tip='章节  ·  '..#state.chapters..' 章' end
+		if key=='playlist' and state.playlist_count and state.playlist_count>1 then
+			tip='播放列表  ·  '..state.playlist_pos..' / '..state.playlist_count
+		end
+		if key=='audio' or key=='subtitles' then
+			local kind=key=='audio' and 'audio' or 'sub'
+			local track=mp.get_property_native('current-tracks/'..kind)
+			local lang=track and require('lib/track_labels').language(track.lang)
+			local label=lang or track and (track.codec or ''):upper()
+			if kind=='sub' and mp.get_property_bool('sub-visibility')==false then label='已隐藏' end
+			tip=(kind=='audio' and '音轨' or '字幕')..'  ·  '..(label and label~='' and ass_escape(label) or '关闭')
+		end
+		if is_transport then tip=state.pause and '继续播放' or '暂停' end
+		if key:find('mute',1,true) then tip=(state.mute and '取消静音' or '静音')..'  ·  '..round(state.volume or 0)..'%' end
+		if key=='fullscreen' then tip=state.fullscreen and '退出全屏' or '全屏' end
+		ass:tooltip(anchor,tip,{size=round(15*s)})
 	end
-
-	-- Background
-	if background_opacity > 0 then
-		ass:rect(self.ax, self.ay, self.bx, self.by, {
-			color = background,
-			radius = state.radius,
-			opacity = visibility * background_opacity,
-		})
+	if quality and self.has_label then
+		local color=(active_model or is_hover) and config.color.match or fg
+		ass:icon(cx-18*s,cy,19*s,'auto_awesome',{color=color,opacity=visibility})
+		ass:txt(cx+11*s,cy,5,'画质',{size=15*s,bold=true,color=color,opacity=visibility})
+		return ass
 	end
-
-	-- Tooltip on hover
-	if is_hover and self.tooltip then ass:tooltip(self, self.tooltip) end
+	if key=='rate' then
+		local rate=string.format('%.2f',state.speed):gsub('0+$',''):gsub('%.$','')
+		ass:txt(cx,cy,5,rate..'×',{size=round(r*(#rate>3 and .74 or .9)),bold=true,
+			color=state.speed==1 and fg or config.color.match,opacity=visibility})
+		return ass
+	end
 
 	-- Badge
 	local icon_clip
-	if self.badge then
-		local badge_font_size = self.font_size * 0.6
-		local badge_opts = {size = badge_font_size, color = background, opacity = visibility}
-		local badge_width = text_width(self.badge, badge_opts)
+	if self.badge and tonumber(self.badge) and tonumber(self.badge)>1 then
+		local badge_font_size = math.max(8, (self.by-self.ay)*.30)
+		local badge_opts = {size = badge_font_size, color = '241A10', bold=true, opacity = visibility}
+		local count=tonumber(self.badge)>99 and '99+' or tostring(self.badge)
+		local badge_width = text_width(count, badge_opts)
 		local width, height = math.ceil(badge_width + (badge_font_size / 7) * 2), math.ceil(badge_font_size * 0.93)
-		local bx, by = self.bx - 1, self.by - 1
+		local bx, by = self.bx-2*s, self.ay+height+s
 		ass:rect(bx - width, by - height, bx, by, {
-			color = foreground,
-			radius = state.radius,
+			color = config.color.match,
+			radius = height/2,
 			opacity = visibility,
 			border = self.active and 0 or 1,
 			border_color = background,
 		})
-		ass:txt(bx - width / 2, by - height / 2, 5, self.badge, badge_opts)
+		ass:txt(bx - width / 2, by - height / 2, 5, count, badge_opts)
 
 		local clip_border = math.max(self.font_size / 20, 1)
 		local clip_path = assdraw.ass_new()
@@ -96,9 +125,17 @@ function Button:render()
 
 	-- Icon
 	local x, y = round(self.ax + (self.bx - self.ax) / 2), round(self.ay + (self.by - self.ay) / 2)
-	ass:icon(x, y, self.font_size, self.icon, {
+	local icon=self.icon
+	if quality then icon='auto_awesome'; foreground=active_model and config.color.match or fg end
+	if key=='fullscreen' then foreground=fg; icon=state.fullscreen and 'fullscreen_exit' or 'fullscreen' end
+	if key:find('mute',1,true) then icon=state.mute and 'volume_off' or state.volume<=0 and 'volume_mute' or state.volume<50 and 'volume_down' or 'volume_up' end
+	local nav=key=='prev' or key=='next'
+	if nav then icon=key=='prev' and 'skip_previous' or 'skip_next' end
+	if is_transport and state.pause then x=x+round(1.3*s) end
+	local fs=(self.by-self.ay)*(is_transport and .78 or key:find('seek ',1,true) and .72 or nav and .68 or .62)
+	ass:icon(x, y, fs, icon, {
 		color = foreground,
-		border = self.active and 0 or options.text_border * state.scale,
+		border = 0,
 		border_color = background,
 		opacity = visibility,
 		clip = icon_clip,

@@ -1,22 +1,84 @@
-const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
-function configure({mpvRoot,force=false,home=os.homedir(),project=path.resolve(__dirname,'../..')}){
- if(!mpvRoot || !path.isAbsolute(mpvRoot))throw Error('--mpv-root must be an absolute directory');
- const root=path.resolve(mpvRoot);if(!fs.existsSync(path.join(root,'mpv.exe')))throw Error('Install mpv.exe in --mpv-root first');
- const source=path.join(__dirname,'portable_config'),target=path.join(root,'portable_config');
- if(fs.existsSync(target)&&!force)throw Error('portable_config already exists. Back it up, then use --force to overlay.');
- for(const entry of fs.readdirSync(source,{recursive:true,withFileTypes:true})){
-  if(!entry.isFile())continue;
-  const input=path.join(entry.parentPath || entry.path,entry.name),relative=path.relative(source,input),output=path.join(target,relative);
-  fs.mkdirSync(path.dirname(output),{recursive:true});
-  if(/\.(conf|lua|vpy|glsl|md|lgpl|txt)$/i.test(entry.name)){
-   let text=fs.readFileSync(input,'utf8');
-   text=text.replaceAll('@MPV_ROOT_ESC@',root.replaceAll('\\','\\\\')).replaceAll('@MPV_ROOT_POSIX@',root.replaceAll('\\','/')).replaceAll('@MPV_ROOT@',root).replaceAll('@USER_HOME@',home);
-   fs.writeFileSync(output,text,'utf8');
-  }else fs.copyFileSync(input,output);
- }
- const settings=path.join(project,'config.local.json');let previous={};if(fs.existsSync(settings))previous=JSON.parse(fs.readFileSync(settings,'utf8'));
- fs.writeFileSync(settings,JSON.stringify({...previous,mpvExe:path.join(root,'mpv.exe'),libraryRoot:previous.libraryRoot || path.join(home,'Movies'),port:previous.port || 7788},null,2)+'\n');
- return {target,settings};
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto');
+const {adapt}=require('./artcnn.cjs');
+const source=path.join(__dirname,'portable_config');
+const visionHash='c02d68cc7f56dbcbcd4f41a10df190385c1f963f22c4eefb8d162869800ed3b0';
+const fonts=['uosc_icons.otf','uosc_textures.ttf','NotoSansCJK-Bold.ttc','NotoSerifCJK-Bold.ttc'];
+const read=p=>fs.readFileSync(p,'utf8');
+const available=p=>fs.statSync(p,{throwIfNoEntry:false})?.isFile()===true;
+
+function configure({mpvRoot,extras,visionModel,force=false,home=os.homedir(),project=path.resolve(__dirname,'../..')}){
+  if(!mpvRoot || !path.isAbsolute(mpvRoot))throw Error('--mpv-root must be an absolute directory');
+  const root=path.resolve(mpvRoot),target=path.join(root,'portable_config');
+  if(!available(path.join(root,'mpv.exe')))throw Error('Install mpv.exe in --mpv-root first');
+  if(fs.existsSync(target)&&!force)throw Error('portable_config already exists. Back it up, then use --force to overlay.');
+  const settings=path.join(project,'config.local.json');
+  const previous=fs.existsSync(settings)?JSON.parse(read(settings)):{};
+  const data=new Map(),assets=[],skipped=[];
+  const file=rel=>path.join(target,rel);
+  const has=rel=>data.has(rel)||available(file(rel));
+  for (const entry of fs.readdirSync(source,{recursive:true,withFileTypes:true})){
+    if(!entry.isFile()||!/\.(?:lua|conf|lgpl|md|glsl|json|vpy|py)$/i.test(entry.name))continue;
+    const input=path.join(entry.parentPath||entry.path,entry.name);
+    const rel=path.relative(source,input).split(path.sep).join('/');
+    data.set(rel,read(input).replaceAll('@MPV_ROOT_POSIX@',()=>root.replaceAll('\\','/')));
+  }
+  if(visionModel){
+    const model=fs.readFileSync(visionModel);
+    if(crypto.createHash('sha256').update(model).digest('hex')!==visionHash)throw Error('CinemaVision ONNX model digest mismatch');
+    data.set('cinema-tools/CinemaVision.onnx',model);
+  }
+  const shaderPaths=s=>[...s.matchAll(/~~\/(shaders\/[a-zA-Z0-9_./-]+\.glsl)/g)].map(m=>m[1]);
+  const shaders=new Set(shaderPaths(data.get('mpv.conf')+'\n'+data.get('input.conf')));
+  if(extras){
+    const base=fs.realpathSync(extras);
+    if(!fs.statSync(base).isDirectory())throw Error('--extras must point to a portable_config directory');
+    for(const rel of [...fonts.map(s=>'fonts/'+s),...shaders]){
+      const normal=rel.replace('_CinemaD11.glsl','.glsl');
+      let input=path.join(base,normal);
+      if(!available(input)&&normal!==rel)input=path.join(base,rel);
+      if(!available(input)){skipped.push(normal);continue}
+      const real=fs.realpathSync(input),local=path.relative(base,real);
+      if(path.isAbsolute(local)||local.startsWith('..'))throw Error('External symlink: '+rel);
+      if(normal!==rel&&input===path.join(base,normal)){
+        try{data.set(rel,adapt(read(real)))}catch(e){skipped.push(normal+' ('+e.message+')');continue}
+      } else data.set(rel,fs.readFileSync(real));
+      assets.push(rel);
+    }
+  }
+  // Existing installations may already have the optional shader files.
+  const allowed=new Set();
+  const config=data.get('mpv.conf').split(/(?=^\[)/m).filter(block=>{
+    const files=shaderPaths(block);
+    if(!files.length)return true;
+    if(!files.every(has))return false;
+    allowed.add(block.match(/^\[([^\]]+)\]/)[1]);return true;
+  });
+  data.set('mpv.conf',config.join(''));
+  data.set('input.conf',data.get('input.conf').split('\n').filter(line=>{
+    const id=line.match(/\bapply-profile\s+([^\s;]+)/)?.[1];
+    return (!id||allowed.has(id))&&shaderPaths(line).every(has);
+  }).join('\n'));
+  for(const name of ['files/screen','cache/watch_later','rife/preferences','rife/trt_cache/sdr','cinema-tools']){
+    fs.mkdirSync(file(name),{recursive:true});
+  }
+  for(const [rel,content] of data){
+    const dest=file(rel);
+    fs.mkdirSync(path.dirname(dest),{recursive:true});
+    fs.writeFileSync(dest,content);
+  }
+  fs.writeFileSync(settings,JSON.stringify({...previous,mpvExe:path.join(root,'mpv.exe'),
+    libraryRoot:previous.libraryRoot||path.join(home,'Movies'),port:previous.port||7788},null,2)+'\n');
+  return {target,settings,profiles:[...allowed],imported:assets.length,skipped,
+    icons:has('fonts/uosc_icons.otf'),vision:has('cinema-tools/CinemaVision.exe')&&has('cinema-tools/CinemaVision.onnx'),
+    rifeModels:['4.25','4.26','4.26.heavy'].every(n=>has('rife/sdr_trt_models/rife_'+n+'_mixed.onnx'))};
 }
-if(require.main===module){try{const args=process.argv.slice(2),at=args.indexOf('--mpv-root');console.log(JSON.stringify(configure({mpvRoot:at<0?null:args[at+1],force:args.includes('--force')})));}catch(e){console.error(e.message);process.exitCode=1;}}
+if(require.main===module){
+  try{
+    const args=process.argv.slice(2);
+    function value(k){const i=args.indexOf(k);if(i<0)return;const v=args[i+1];if(!v||v.startsWith('--'))throw Error('Missing value for '+k);return v}
+    console.log(JSON.stringify(configure({mpvRoot:value('--mpv-root'),extras:value('--extras'),
+      visionModel:value('--vision-model'),force:args.includes('--force')}),null,2));
+  }catch(e){console.error(e.message);process.exitCode=1}
+}
 module.exports={configure};

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { createProgressStore, readWatchLater } = require('./progress-store');
+const { createProgressStore, readWatchLater, closeWatchLater } = require('./progress-store');
 
 const context = { kind:'emby', server:'https://media.example', userId:'viewer', itemId:'episode1', item:{id:'emby-episode1',title:'本集',type:'Episode'} };
 test('subtitle associations survive new sessions but isolate account, episode and source version',async t=>{
@@ -14,7 +14,7 @@ test('subtitle associations survive new sessions but isolate account, episode an
 });
 async function fixture(t) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(),'cinema-progress-'));
-  t.after(() => fs.rm(directory,{recursive:true,force:true}));
+  t.after(() => { closeWatchLater(directory); return fs.rm(directory,{recursive:true,force:true}); });
   return directory;
 }
 async function write(session,position,extra={}) {
@@ -75,9 +75,9 @@ test('legacy watch-later imports the correct episode despite a changing stream t
   const directory=await fixture(t);
   await fs.writeFile(path.join(directory,'A'),'# http://127.0.0.1:7788/stream/emby-episode1?play=old-token\nstart=712.500000\n');
   await fs.writeFile(path.join(directory,'B'),'# http://127.0.0.1:7788/stream/emby-other?play=another\nstart=999\n');
-  await fs.writeFile(path.join(directory,'C'),'# Z:\\Movies\\Test.mkv\nstart=87\n');
+  await fs.writeFile(path.join(directory,'C'),'# D:\\ExampleMedia\\Test.mkv\nstart=87\n');
   assert.equal((await readWatchLater(directory,{itemId:'episode1',port:7788})).resumeSeconds,712.5);
-  assert.equal((await readWatchLater(directory,{path:'Z:\\Movies\\Test.mkv'})).resumeSeconds,87);
+  assert.equal((await readWatchLater(directory,{path:'D:\\ExampleMedia\\Test.mkv'})).resumeSeconds,87);
   assert.equal(await readWatchLater(directory,{itemId:'absent',port:7788}),null);
 });
 test('unscoped legacy Emby records are only migrated for the original account, including after restart',async t=>{

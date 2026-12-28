@@ -29,8 +29,14 @@ if pad_w or pad_h:
     rgb = core.std.AddBorders(rgb, right=pad_w, bottom=pad_h)
 backend = Backend.TRT(fp16=False, device_id=0, num_streams=2, use_cuda_graph=True,
                       static_shape=True, output_format=0)
-rgb = RIFE(rgb, multi=Fraction(2), model=RIFEModel.v4_25,
-           backend=backend, _implementation=2)
+if 'CINEMA_MID' in globals():
+    native=rgb
+    middle=CINEMA_MID(native,native[1:]+native[-1])
+    safe=core.std.FrameEval(middle,lambda n,f:native if f.props.get('_SceneChangeNext') else middle,prop_src=native,clip_src=[native,middle])
+    rgb=core.std.Interleave([native,safe])
+else:
+    rgb = RIFE(rgb, multi=Fraction(2), model=RIFEModel.v4_25,
+               backend=backend, _implementation=2)
 if pad_w or pad_h:
     rgb = core.std.Crop(rgb, right=pad_w, bottom=pad_h)
 out = core.resize.Bicubic(
@@ -60,5 +66,3 @@ def restore_duration(n, f):
 
 out = core.std.ModifyFrame(out, [out, source_timing], restore_duration)
 out.set_output()
-
-

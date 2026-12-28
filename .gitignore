@@ -24,3 +24,14 @@ platforms/macos/staging/
 **/user-data.json
 **/webdav/*.json
 config.local.json
+*.dll
+*.exe
+*.dat
+*.wav
+*.mp4
+*.zip
+*.pem
+*.key
+*.secret
+*.pfx
+*.jsonl

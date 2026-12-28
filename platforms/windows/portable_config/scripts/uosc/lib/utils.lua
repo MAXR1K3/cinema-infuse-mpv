@@ -1076,8 +1076,10 @@ end
 
 --[[ RENDERING ]]
 
+local backdrop = require('lib/frost')
 function render()
 	if not display.initialized then return end
+	backdrop.begin()
 	state.render_last_time = mp.get_time()
 
 	cursor:clear_zones()
@@ -1117,6 +1119,7 @@ function render()
 		end
 	end
 
+	backdrop.finish()
 	cursor:decide_keybinds()
 
 	-- submit

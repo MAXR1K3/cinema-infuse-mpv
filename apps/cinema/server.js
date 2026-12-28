@@ -3,7 +3,6 @@ const http = require('node:http');
 const fs = require('node:fs');
 const fsp = fs.promises;
 const path = require('node:path');
-const {spawn}=require('node:child_process');
 const { createHash, randomUUID } = require('node:crypto');
 const { normalizeEmbyUrl, createSessionStore,protectSecret,unprotectSecret } = require('./session-store');
 const { createSubtitleService } = require('./subtitles');
@@ -21,7 +20,7 @@ const webdav=createWebDav({directory:process.env.MPV_WEBDAV_DIRECTORY || path.jo
 const {createDavPosterService}=require('./webdav-poster-service');
 const davFolders=require('./webdav-folders').createDavFolderService({webdav});
 const {readPosterImage}=require('./poster-image');
-const {pipeProxyBody}=require('./proxy-body');
+const {pipeProxyBody,proxyEmbyStream}=require('./proxy-body');
 const {ratingsFromEmby,ratingLinks}=require('./ratings');
 const {createRatingsService}=require('./ratings-service');
 const subtitles = createSubtitleService();
@@ -44,6 +43,9 @@ const WATCH_LATER=process.env.MPV_WATCH_LATER_DIR || path.join(path.dirname(MPV)
 const progressDirectory=process.env.MPV_PROGRESS_DIR || path.join(path.dirname(USER_DATA),'playback-progress');
 const progressStore = createProgressStore({directory:progressDirectory,onUpdate:reportProgress});
 const progressReports = new Map();
+const {createWindowRegistry,key:playerKey}=require('./player-windows');
+const players=createWindowRegistry();
+const davProgress=require('./dav-progress').createDavProgress({webdav,store:progressStore,directory:progressDirectory});
 let items = [];
 let byId = new Map();
 let scanError = null;
@@ -72,6 +74,8 @@ const castEnricher=createCastEnricher({account:()=>JSON.stringify([embyUrl,embyS
  const response=await embyRequest(`/Users/${encodeURIComponent(embySession.userId)}/Items/${encodeURIComponent(id)}`);return response.json();
 }});
 const navigator = createEpisodeNavigator({loadEpisodes,isWatched:async item=>(await itemProgress(item)).completed});
+const {createSeriesQueue,embyRows,webdavRows}=require('./series-queue');
+const seriesQueue=createSeriesQueue({directory:progressDirectory,store:progressStore,port:PORT});
 const playbackQueue = createPlaybackQueue({directory:progressDirectory,store:progressStore,resolveNext:item=>navigator.next(item),prepare:prepareEpisode});
 let userDataPromise;
 let userDataWrite = Promise.resolve();
@@ -104,6 +108,7 @@ function catalogItem(item) {
     overview: item.Overview || '', genres: item.Genres || [], rating: item.CommunityRating || null,
     originalTitle: item.OriginalTitle || '',
     ratings:ratingsFromEmby(item),ratingLinks:ratingLinks(item),ratingData:{Name:item.Name,Type:item.Type,OriginalTitle:item.OriginalTitle,ProductionYear:item.ProductionYear,ProviderIds:item.ProviderIds,CommunityRating:item.CommunityRating,CriticRating:item.CriticRating,Ratings:item.Ratings},
+    chapters:extractChapters(item.Chapters),
     mediaSourceId: String(item.MediaSources?.[0]?.Id || item.Id),
     path: item.Path || '', type: item.Type || '', folder: !!item.IsFolder,
     seriesName: item.SeriesName || '', seriesId: item.SeriesId ? String(item.SeriesId) : '',
@@ -133,6 +138,7 @@ async function itemProgress(item, sourceId = '', local = false) {
   const context=progressContext(item,local);
   const saved=await progressStore.get(context,sourceId,local ? null : item);
   const legacy=await progressStore.allowLegacy(context) ? await readWatchLater(WATCH_LATER,local ? {path:item.path} : {itemId:item.embyId,port:PORT}) : null;
+  if(legacy && saved.watchedAt && progressStore.managedWrite(context,legacy.watchedAt))return saved;
   if(legacy && (!saved.watchedAt || legacy.watchedAt>saved.watchedAt) && (!item.durationSeconds || legacy.resumeSeconds<item.durationSeconds)) {
     const durationSeconds=item.durationSeconds || saved.durationSeconds;
     const completed=isCompleted({positionSeconds:legacy.resumeSeconds,durationSeconds});
@@ -190,8 +196,8 @@ async function loadEpisodes(seriesId) {
   if(episodePages.get(key)?.expires>Date.now()) return episodePages.get(key).promise;
   const promise=(async()=>{
     const episodes=[],seen=new Set();
-    for(let start=0;start<100000;start+=200) {
-      const q=new URLSearchParams({UserId:context.userId,StartIndex:String(start),Limit:'200',EnableImages:'true',EnableUserData:'true',Fields:'Overview,MediaSources',SortBy:'ParentIndexNumber,IndexNumber',SortOrder:'Ascending',IsMissing:'false',IsVirtualItem:'false'});
+    for(let start=0;start<100000;) {
+      const q=new URLSearchParams({UserId:context.userId,StartIndex:String(start),Limit:'200',EnableImages:'true',EnableUserData:'true',Fields:'Overview',SortBy:'ParentIndexNumber,IndexNumber',SortOrder:'Ascending',IsMissing:'false',IsVirtualItem:'false'});
       const response=await embyRequest(`/Shows/${encodeURIComponent(seriesId)}/Episodes?${q}`),data=await response.json(); assertAccount(context);
       const page=(data.Items || []).filter(raw=>raw.Id);
       if(page.length && page.every(raw=>seen.has(String(raw.Id)))) throw Error('Emby 剧集分页没有前进');
@@ -199,7 +205,8 @@ async function loadEpisodes(seriesId) {
         seen.add(String(raw.Id));const item=catalogItem(raw);
         if(item.seriesId===seriesId) {embyById.set(item.embyId,item);episodes.push(item);}
       }
-      if(page.length<200 || (data.TotalRecordCount>0 && start+page.length>=data.TotalRecordCount)) break;
+      start+=page.length;
+      if(!page.length || (data.TotalRecordCount>0 ? start>=data.TotalRecordCount : page.length<200)) break;
     }
     return episodes;
   })().catch(error=>{episodePages.delete(key);throw error;});
@@ -214,6 +221,58 @@ function createStream(item,source,playback) {
   activeStreams.set(key,{itemId:item.embyId,userId:embySession.userId,server:embyUrl,source,sessionId:playback.sessionId,expiresAt:now+24*3600*1000});
   return `http://127.0.0.1:${PORT}/stream/emby-${encodeURIComponent(item.embyId)}?play=${key}`;
 }
+function extractChapters(list){
+  return (Array.isArray(list)?list:[]).slice(0,2000).filter(c=>c&&Number.isFinite(c.StartPositionTicks)).map(c=>({
+    time:c.StartPositionTicks/1e7,name:String(c.Name||'').slice(0,200),marker:String(c.MarkerType||'')
+  }));
+}
+function seriesChapters(item,source){
+  const chapters=source.chapters||[];
+  if(!chapters.length)return item.chapters||[];
+  const tags=new Set(chapters.map(c=>c.marker.toLowerCase()));
+  return chapters.concat((item.chapters||[]).filter(c=>/^(introstart|introend|creditsstart)$/i.test(c.marker)&&!tags.has(c.marker.toLowerCase())));
+}
+async function embyPlaylist(item,source,initial){
+  const account=initial.context;
+  const rows=embyRows(item,await loadEpisodes(item.seriesId));assertAccount(account);
+  const versions=new Map([[String(item.embyId),source.id]]);
+  const tracked=await seriesQueue.start({rows,initial:{...initial,chapters:seriesChapters(item,source)},
+    scope:['emby',account.server,account.userId,item.seriesId],resolve:async row=>{
+      assertAccount(account);
+      const episode={...row.item,playback:undefined};
+      const meta=embyRequest('/Users/'+encodeURIComponent(account.userId)+'/Items/'+encodeURIComponent(episode.embyId)+'?Fields=Chapters')
+        .then(r=>r.json()).then(raw=>catalogItem(raw)).catch(()=>null);
+      const [playback,full]=await Promise.all([playbackInfo(episode),meta]);
+      assertAccount(account);
+      if(full?.embyId===episode.embyId&&full.seriesId===item.seriesId)Object.assign(episode,full);
+      const version=(row.selected&&playback.sources.find(v=>v.id===source.id&&v.direct))||chooseNextSource(playback.sources,source);
+      if(!version)throw Error('本集暂无原画直传片源');
+      const saved=await itemProgress(episode,version.id);assertAccount(account);
+      versions.set(String(episode.embyId),version.id);
+      return {media:createStream(episode,version,playback),sourceId:version.id,startSeconds:saved.resumeSeconds,
+        context:{...progressContext(episode),playSessionId:playback.sessionId},chapters:seriesChapters(episode,version)};
+    }});
+  tracked.versions=versions;
+  tracked.keys=rows.map(row=>playerKey('emby',account.server,account.userId,row.item.embyId));
+  return tracked;
+}
+const davMedia=prepared=>'http://127.0.0.1:'+PORT+'/api/webdav/stream/'+prepared.key+'/'+encodeURIComponent(prepared.entry.name);
+async function davPlaylist(plan,startSeconds){
+  const {rows,first:prepared}=plan;
+
+  if(!rows.length)return;
+  const {server,userId}=prepared.context;
+  const tracked=await seriesQueue.start({rows,initial:{media:davMedia(prepared),context:prepared.context,startSeconds},
+    scope:['webdav',server,userId],resolve:async row=>{
+      const next=await plan.resolve(row);
+      if(next.context.server!==server||next.context.userId!==userId)throw Error('播放账户已变更');
+      const saved=await progressStore.get(next.context);
+      return {media:davMedia(next),context:next.context,startSeconds:saved.resumeSeconds};
+    }});
+  tracked.keys=rows.map(row=>playerKey('webdav',server,userId,row.file));
+  return tracked;
+}
+
 function episodeTitle(item) {
   return [item.seriesName,item.type==='Episode' ? `S${String(item.parentIndexNumber || 1).padStart(2,'0')}E${String(item.indexNumber || 1).padStart(2,'0')}` : '',item.title].filter(Boolean).join(' · ');
 }
@@ -252,7 +311,8 @@ function sourceSummary(source, index) {
     bitrate: Number(source.Bitrate || 0), size: Number(source.Size || 0),
     videoCodec: String(video.Codec || '').toUpperCase(), audioCodec: String(audio.Codec || '').toUpperCase(),
     audioChannels: Number(audio.Channels || 0), container: String(source.Container || ''),
-    direct: source.SupportsDirectStream !== false
+    direct: source.SupportsDirectStream !== false,
+    chapters:extractChapters(source.Chapters)
   };
 }
 
@@ -366,13 +426,14 @@ async function enrichFromEmby() {
   } catch (e) { embyError = e.message; }
 }
 
-async function readJson(req) {
-  let raw = '';
+async function readJson(req,limit=32768) {
+  const buffers=[];let size=0;
   for await (const chunk of req) {
-    raw += chunk;
-    if (raw.length > 8192) throw Error('Request too large');
+    size+=chunk.length;
+    if(size>limit)throw Error('Request too large');
+    buffers.push(chunk);
   }
-  return JSON.parse(raw || '{}');
+  return JSON.parse(Buffer.concat(buffers).toString('utf8') || '{}');
 }
 
 function titleFromFile(filename) {
@@ -468,6 +529,13 @@ async function recentIds() {
 
 async function recentItems() {
   const events = await watchEvents();
+  await progressStore.poll();
+  for(const entry of await progressStore.list({kind:'local'},{includeCompleted:true}))
+    if(byId.has(entry.itemId))events.push({id:entry.itemId,playedAt:Date.parse(entry.watchedAt)});
+  if(embySession)for(const entry of await progressStore.list({kind:'emby',server:embyUrl,userId:embySession.userId},{includeCompleted:true})){
+    if(!embyById.has(entry.itemId)&&entry.item)embyById.set(entry.itemId,{...entry.item,embyId:entry.itemId});
+    events.push({id:'emby-'+entry.itemId,playedAt:Date.parse(entry.watchedAt)});
+  }
   if (embySession) {
     const userPath = `/Users/${encodeURIComponent(embySession.userId)}/Items`;
     const missing = [...new Set(events.filter(event => event.id.startsWith('emby-') && !embyById.has(event.id.slice(5))).map(event => event.id.slice(5)))];
@@ -515,7 +583,8 @@ async function recentItems() {
     result.push(remote ? { ...publicEmbyItem(remote), ...await itemProgress(remote), watchedAt } : { id: local.id, ...await itemProgress(local,'',true), watchedAt });
     if (result.length >= 30) break;
   }
-  return result;
+  result.push(...await davProgress.list(true).catch(()=>[]));
+  return result.sort((a,b)=>(b.watchedAt||'').localeCompare(a.watchedAt||'')).slice(0,30);
 }
 
 function json(res, status, value) {
@@ -568,23 +637,42 @@ async function main(req, res) {
   if(req.method==='GET' && url.pathname==='/api/webdav/browse'){
     try{return json(res,200,await webdav.browse(url.searchParams.get('id'),url.searchParams.get('path'),{refresh:url.searchParams.get('refresh')==='1'}));}catch(error){return json(res,400,{error:error.message});}
   }
+  const visit=url.pathname.match(/^\/api\/series\/([a-f0-9-]{36})$/);
+  if(req.method==='POST'&&visit){
+    try{
+      const data=await readJson(req);
+      return json(res,200,await seriesQueue.open(visit[1],data.media));
+    }catch{return json(res,409,{error:'暂时无法打开本集，请重新选集'});}
+  }
+  if(req.method==='GET' && url.pathname==='/api/webdav/progress'){
+    try{return json(res,200,await davProgress.progress(url.searchParams.get('id'),url.searchParams.get('path')));}
+    catch{return json(res,404,{error:'暂时无法读取 WebDAV 进度'});}
+  }
   if(req.method==='POST' && url.pathname==='/api/webdav/play'){
-    try{const input=await readJson(req),prepared=await webdav.prepare(input.id,input.path),saved=await progressStore.get(prepared.context);
-      const startSeconds=input.fromBeginning===true?0:saved.resumeSeconds;
-      await launchTracked(`http://127.0.0.1:${PORT}/api/webdav/stream/${prepared.key}/${encodeURIComponent(prepared.entry.name)}`,prepared.context,{startSeconds});
-      return json(res,200,{ok:true,title:prepared.entry.name,resumeSeconds:startSeconds});
+    try{
+      const input=await readJson(req,4*1024*1024),c=await davProgress.connection(input.id);
+      const payload=await players.start(playerKey('webdav',c.url,c.username,input.path),input,async()=>{
+        await progressStore.poll();
+        const plan=await davProgress.plan(input),prepared=plan.first,saved=await progressStore.get(prepared.context);
+        const startSeconds=input.fromBeginning===true?0:saved.resumeSeconds;
+        const tracked=MPV==='Infuse' ? undefined : await davPlaylist(plan,startSeconds);
+        const player=await launchTrackedPlayer({executable:MPV,media:davMedia(prepared),context:prepared.context,store:progressStore,startSeconds,tracked});
+        return {ok:true,title:prepared.entry.name,resumeSeconds:startSeconds,player};
+      });
+      return json(res,200,payload);
+
     }catch(error){return json(res,400,{error:error.message});}
   }
   const davStream=url.pathname.match(/^\/api\/webdav\/stream\/([\da-f-]{36})\/[^/]+$/);
   if(['GET','HEAD'].includes(req.method) && davStream){
-    const controller=new AbortController();res.once('close',()=>controller.abort());
-    let remote;try{remote=await webdav.stream(davStream[1],req.headers.range,req.method,{signal:controller.signal});}catch(error){if(controller.signal.aborted)return;throw error;}
-    if(res.destroyed){await remote.body?.cancel();return;}
-    const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Type':'application/octet-stream','Content-Disposition':'attachment'};
-    for(const name of ['content-length','content-range','accept-ranges','last-modified','etag'])if(remote.headers.has(name))headers[name]=remote.headers.get(name);
-    if(![200,206,416].includes(remote.status)){await remote.body?.cancel();return json(res,502,{error:`无法读取影片（HTTP ${remote.status}）`});}
-    res.writeHead(remote.status,headers);if(req.method==='HEAD'||!remote.body){await remote.body?.cancel();return res.end();}
-    const {Readable}=require('node:stream');const body=Readable.fromWeb(remote.body);body.on('error',()=>res.destroy());res.on('close',()=>body.destroy());body.pipe(res);return;
+    const ticket=davStream[1];
+    if(!webdav.active(ticket))return json(res,404,{error:'播放连接已过期'});
+    res.setHeader('X-Content-Type-Options','nosniff');
+    res.setHeader('Content-Disposition','attachment');
+    const headers=req.headers.range?{Range:req.headers.range}:{};
+    return proxyEmbyStream(req,res,{},['dav'],headers,()=>webdav.active(ticket),
+      async(_,opts)=>webdav.stream(ticket,opts.headers.Range,opts.method,{signal:opts.signal,ifRange:opts.headers['If-Range']}));
+
   }
   if (req.method === 'GET' && url.pathname === '/api/library') {
     if (scanPromise) await scanPromise;
@@ -932,6 +1020,7 @@ async function main(req, res) {
         } catch(e) {error ||= e.message;}
       }));
     }
+    if(includeLocal)for(const entry of await davProgress.list().catch(()=>[]))resume.set(entry.id,entry);
     if(includeLocal) for(const local of items) {
       const saved=await itemProgress(local,'',true);
       if(saved.resumeSeconds>3 && !saved.completed) resume.set(local.id,{...progressContext(local,true).item,...saved});
@@ -1038,24 +1127,39 @@ async function main(req, res) {
     if (!embySession || !item) return json(res, 404, { error: '影片不在当前 Emby 影库中' });
     if (item.folder || ['Series', 'Season', 'Folder', 'CollectionFolder', 'BoxSet'].includes(item.type)) return json(res, 400, { error: '请先打开分类并选择具体影片' });
     const requested = await readJson(req);
+    const owner=progressContext(item);
+    const payload=await players.start(playerKey('emby',owner.server,owner.userId,owner.itemId),requested,async()=>{
+    await progressStore.poll();
     try {
-      const response=await embyRequest(`/Users/${encodeURIComponent(embySession.userId)}/Items/${encodeURIComponent(item.embyId)}`);
-      item=catalogItem(await response.json()); embyById.set(item.embyId,item);
+      const response=await embyRequest(`/Users/${encodeURIComponent(embySession.userId)}/Items/${encodeURIComponent(item.embyId)}?Fields=Chapters`);
+      const fresh=catalogItem(await response.json());assertAccount(owner);
+      if(fresh.embyId===owner.itemId){item=fresh;embyById.set(item.embyId,item);}
     } catch { /* Local progress can still resume while native metadata is unavailable. */ }
-    delete item.playback;
-    const playback = await playbackInfo(item);
+    assertAccount(owner);item={...item,playback:undefined};
+    const playback = await playbackInfo(item);assertAccount(owner);
     const previous=await itemProgress(item);
     const sourceId = requested.sourceId || (playback.sources.some(source=>source.id === previous.resumeSourceId && source.direct) ? previous.resumeSourceId : playback.recommendedSourceId);
     const source = playback.sources.find(entry => entry.id === sourceId);
-    if (!source) return json(res, 400, { error: '所选片源已失效，请重新打开影片详情' });
-    if (!source.direct) return json(res, 409, { error: '此片源不支持原始画质直传' });
+    if (!source) throw Object.assign(Error('所选片源已失效，请重新打开影片详情'),{playStatus:400});
+    if (!source.direct) throw Object.assign(Error('此片源不支持原始画质直传'),{playStatus:409});
     const stream=createStream(item,source,playback);
     const saved=await itemProgress(item,sourceId);
     const resumeSeconds=requested.fromBeginning === true ? 0 : saved.resumeSeconds;
     const context={...progressContext(item),playSessionId:playback.sessionId};
-    const tracked=item.type==='Episode' ? await playbackQueue.start({item,source,sourceId,startSeconds:resumeSeconds,title:episodeTitle(item),media:stream,context}) : undefined;
-    await launchTrackedPlayer({executable:MPV,media:stream,context,store:progressStore,sourceId,startSeconds:resumeSeconds,tracked});
-    return json(res, 200, { ok: true, title: item.title, sourceId, sourceName: source.name, streamUrl: stream,resumeSeconds });
+    let tracked;
+    if(MPV!=='Infuse' && item.type==='Episode'){
+      const initial={item,source,sourceId,startSeconds:resumeSeconds,title:episodeTitle(item),media:stream,context};
+      if(item.seriesId){
+        try{tracked=await embyPlaylist(item,source,initial);}
+        catch{assertAccount(context);console.warn('Series list unavailable, falling back to the original next-episode queue');}
+      }
+      if(!tracked)tracked=await playbackQueue.start(initial);
+    }
+    assertAccount(context);
+    const player=await launchTrackedPlayer({executable:MPV,media:stream,context,store:progressStore,sourceId,startSeconds:resumeSeconds,tracked});
+    return {player,ok:true,title:item.title,sourceId,sourceName:source.name,streamUrl:stream,resumeSeconds};
+    }).catch(e=>{if(e.playStatus)return {error:e.message,playStatus:e.playStatus};throw e;});
+    return json(res,payload.playStatus||200,payload);
   }
   const embyStream = url.pathname.match(/^\/stream\/emby-([^/]+)$/);
   if ((req.method === 'GET' || req.method === 'HEAD') && embyStream) {
@@ -1067,45 +1171,43 @@ async function main(req, res) {
     const params = new URLSearchParams({ Static: 'true', MediaSourceId: stream.source.id, PlaySessionId: stream.sessionId });
     const headers = { 'X-Emby-Token': embySession.token };
     if (req.headers.range) headers.Range = req.headers.range;
-    let upstream;
     const safeContainer = /^[a-z0-9]+$/i.test(stream.source.container) ? stream.source.container : '';
     const paths = [
       `/Videos/${encodeURIComponent(stream.itemId)}/stream${safeContainer ? '.' + safeContainer : ''}?${params}`,
       `/Videos/${encodeURIComponent(stream.itemId)}/stream?${params}`
     ];
-    for (const upstreamPath of [...new Set(paths)]) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 30000);
-      try { upstream = await fetch(`${embyUrl}/emby${upstreamPath}`, { method: req.method, headers, redirect: 'error', signal: controller.signal }); }
-      finally { clearTimeout(timer); }
-      if (upstream.status !== 404 || upstreamPath === paths.at(-1)) break;
-      await upstream.body?.cancel();
-    }
-    const pass = {};
-    for (const key of ['content-type','content-length','content-range','accept-ranges','last-modified','etag']) {
-      const value = upstream.headers.get(key); if (value) pass[key] = value;
-    }
-    res.writeHead(upstream.status, pass);
-    if (req.method === 'HEAD' || !upstream.body) return res.end();
-    const readable = require('node:stream').Readable.fromWeb(upstream.body);
-    res.on('close', () => readable.destroy());
-    readable.on('error', () => res.destroy()).pipe(res);
-    return;
+    const urls = [...new Set(paths)].map(p => embyUrl + '/emby' + p);
+    const current = () => embySession?.token === headers['X-Emby-Token'] &&
+      stream.server === embyUrl && stream.userId === embySession?.userId && stream.expiresAt >= Date.now();
+    return proxyEmbyStream(req,res,stream,urls,headers,current);
   }
   if (req.method === 'POST' && play) {
     const item = byId.get(play[1]);
     if (!item) return json(res, 404, { error: '影片不在当前影库中' });
     try {
       await fsp.access(item.path, fs.constants.R_OK);
-      const requested=await readJson(req),saved=await itemProgress(item,'',true);
-      const resumeSeconds=requested.fromBeginning === true ? 0 : saved.resumeSeconds;
-      // Local files already have a stable native watch-later identity, including track selection.
-      const child=spawn(MPV,requested.fromBeginning === true ? ['--resume-playback=no','--start=0',item.path] : [item.path],{detached:true,stdio:'ignore',windowsHide:false});
-      await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject)});child.unref();
-      return json(res, 200, { ok: true, title: item.title,resumeSeconds });
+      const requested=await readJson(req);
+      const payload=await players.start(playerKey('local','','',item.id),requested,async()=>{
+        await progressStore.poll();
+        const saved=await itemProgress(item,'',true);
+        const resumeSeconds=requested.fromBeginning===true?0:saved.resumeSeconds;
+        const context=progressContext(item,true);
+        const localSeries=MPV!=='Infuse' && await seriesQueue.startLocal(item,items,requested.fromBeginning===true,
+          {context:x=>progressContext(x,true),progress:x=>itemProgress(x,'',true)}).catch(()=>null);
+        const tracked=MPV==='Infuse' ? undefined : localSeries||{...await progressStore.startSession(context,{startSeconds:resumeSeconds}),local:true};
+        const player=await launchTrackedPlayer({executable:MPV,media:item.path,context,store:progressStore,startSeconds:resumeSeconds,tracked});
+        if(localSeries){
+          const entries=new Map(items.map(x=>[x.path.replaceAll('\\','/'),x.id]));
+          player.keys=player.paths.map(p=>playerKey('local','','',entries.get(p)));
+        }
+        return {ok:true,title:item.title,resumeSeconds,player};
+      });
+      return json(res,200,payload);
+
     } catch (e) { return json(res, 503, { error: `无法打开影片：${e.message}` }); }
   }
   if (req.method !== 'GET') return json(res, 405, { error: 'Method not allowed' });
+  if(url.pathname==='/api/cinema/version')return json(res,200,{version:'1.5.3',windows:'independent'});
   const files = { '/ratings.js':'ratings.js','/ratings-ui.js':'ratings-ui.js','/ratings.css':'ratings.css', '/webdav-image-queue.js':'webdav-image-queue.js', '/webdav-posters.js':'webdav-posters.js','/webdav-ui.js':'webdav-ui.js','/webdav.css':'webdav.css','/': 'index.html', '/app.css': 'app.css', '/emby.css': 'emby.css', '/app.js': 'app.js', '/detail-presentation.js': 'detail-presentation.js', '/subtitle-ui.js':'subtitle-ui.js', '/person-results.js':'person-results.js' };
   const name = files[url.pathname];
   if (!name) return json(res, 404, { error: 'Not found' });

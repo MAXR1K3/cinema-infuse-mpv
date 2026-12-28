@@ -1,4 +1,6 @@
+local Cinema = require('lib/cinema')
 local Element = require('elements/Element')
+local Sheet = require('lib/sheet')
 
 ---@alias MenuAction {name: string; icon: string; label?: string; filter_hidden?: boolean;}
 
@@ -169,6 +171,10 @@ end
 
 ---@param data MenuData
 function Menu:update(data)
+	-- Rebuild the open menu from its unmodified data when Alt+1..8 or
+	-- Ctrl+0..9 changes the actual chain. Leave all other menus alone.
+	if data.type == 'menu' or data.type == 'cinema-quality' then self.cinema_source = data end
+	data = Sheet.model(data)
 	local new_root = {is_root = true, submenu_path = {}}
 	local new_all = {}
 	local new_menus = {} -- menus that didn't exist before this `update()`
@@ -293,83 +299,40 @@ function Menu:update_items(items)
 end
 
 function Menu:update_content_dimensions()
-	self.item_height = round(options.menu_item_height * state.scale)
-	self.min_width = round(options.menu_min_width * state.scale)
-	self.separator_size = round(1 * state.scale)
-	self.scrollbar_size = round(2 * state.scale)
-	self.padding = round(options.menu_padding * state.scale)
-	self.gap = round(2 * state.scale)
-	self.font_size = round(self.item_height * 0.48 * options.font_scale)
-	self.font_size_hint = self.font_size - 1
-	self.item_padding = round((self.item_height - self.font_size) * 0.6)
-	self.scroll_step = self.item_height + self.item_spacing
-
-	local title_opts = {size = self.font_size, italic = false, bold = false}
-	local hint_opts = {size = self.font_size_hint}
-
-	for _, menu in ipairs(self.all) do
-		title_opts.bold, title_opts.italic = true, false
-		local max_width = text_width(menu.title, title_opts) + 2 * self.item_padding
-
-		-- Estimate width of a widest item
-		for _, item in ipairs(menu.items) do
-			local icon_width = item.icon and self.font_size or 0
-			item.title_width = text_width(item.title, title_opts)
-			item.hint_width = text_width(item.hint, hint_opts)
-			local spacings_in_item = 1 + (item.title_width > 0 and 1 or 0)
-				+ (item.hint_width > 0 and 1 or 0) + (icon_width > 0 and 1 or 0)
-			local estimated_width = item.title_width + item.hint_width + icon_width
-				+ (self.item_padding * spacings_in_item)
-			if estimated_width > max_width then max_width = estimated_width end
-		end
-
-		menu.max_width = max_width
-	end
-
+	Sheet.measure(self)
 	self:update_dimensions()
 end
 
 function Menu:update_dimensions()
-	-- Coordinates and sizes are of the scrollable area. Title is rendered
-	-- above it, so we need to account for that in max_height and ay position.
-	-- This is a debt from an era where we had different cursor event handling,
-	-- and dumb titles with no search inputs. It could use a refactor.
-	local margin = round(self.item_height / 2)
-	local external_buttons_reserve = display.width / self.item_height > 14 and self.scroll_step * 6 - margin * 2 or 0
-	local width_available = display.width - margin * 2 - self.padding * 2 - external_buttons_reserve
-	local height_available = display.height - margin * 2 - self.padding * 2
-	local min_width = math.min(self.min_width, width_available)
-
-	for _, menu in ipairs(self.all) do
-		local width = math.max(menu.search and menu.search.max_width or 0, menu.max_width)
-		menu.width = round(clamp(min_width, width, width_available))
-		local title_height = (menu.is_root and menu.title or menu.search) and
-			self.scroll_step + self.separator_size + 1 or 0
-		local footnote_height = self.font_size * 1.5
-		local max_height = height_available - title_height - footnote_height
-		local content_height = self.scroll_step * #menu.items
-		menu.height = math.min(content_height - self.item_spacing, max_height)
-		menu.top = clamp(
-			title_height + margin + self.padding,
-			menu.search and math.min(menu.search.min_top, menu.search.source.top) or height_available,
-			round((height_available - menu.height + title_height) / 2)
-		)
+	local margin=math.min(round(self.item_height*.36),round(display.width*.03))
+	local width_available=math.max(1,display.width-2*(margin+self.padding))
+	local min_width=math.min(self.min_width,width_available)
+	for _,menu in ipairs(self.all) do
+		local width=math.max(menu.search and menu.search.max_width or 0,menu.max_width)
+		menu.width=round(clamp(min_width,width,width_available))
+		local footnote=(menu.footnote or menu.item_actions or self.tracks) and self.font_size*1.6 or 0
+		local max_height=math.max(1,display.height-2*(margin+self.padding)-self.head-footnote)
+		local content_height=self.scroll_step*math.max(1,#menu.items)-self.item_spacing
+		local steps=math.floor((max_height+self.item_spacing)/self.scroll_step)
+		menu.height=math.min(content_height,steps>=1 and steps*self.scroll_step-self.item_spacing or math.floor(max_height))
+		local top=round((display.height+self.head-menu.height-footnote)/2)
 		if menu.search then
-			menu.search.min_top = math.min(menu.search.min_top, menu.top)
-			menu.search.max_width = math.max(menu.search.max_width, menu.width)
+			top=math.max(margin+self.padding+self.head,math.min(menu.search.min_top,top))
+			menu.search.min_top=top
+			menu.search.max_width=math.max(menu.search.max_width,menu.width)
 		end
-		menu.scroll_height = math.max(content_height - menu.height - self.item_spacing, 0)
-		self:set_scroll_to(menu.scroll_y, menu.id) -- clamps scroll_y to scroll limits
+		menu.top=top
+		menu.scroll_height=math.max(content_height-menu.height,0)
+		self:set_scroll_to(menu.scroll_y,menu.id)
 	end
-
 	self:update_coordinates()
 end
 
--- Updates element coordinates to match padding box of currently open (sub)menu.
+-- The header has independent click zones; dragging starts inside the list only.
 function Menu:update_coordinates()
 	local ax = round((display.width - self.current.width) / 2 - self.padding) + self.offset_x
 	self:set_coordinates(
-		ax, self.current.top - self.padding,
+		ax, self.current.top - self.padding - self.head,
 		ax + self.current.width + self.padding * 2, self.current.top + self.current.height + self.padding
 	)
 end
@@ -469,7 +432,7 @@ function Menu:scroll_to_index(index, menu_id, immediate)
 	local menu = self:get_menu(menu_id)
 	if not menu then return end
 	if (index and index >= 1 and index <= #menu.items) then
-		local position = round((self.scroll_step * (index - 1)) - ((menu.height - self.scroll_step) / 2))
+		local position = self.scroll_step * (index - 1 - math.floor((menu.height + self.item_spacing - self.scroll_step) / (self.scroll_step*2)))
 		if immediate then
 			self:set_scroll_to(position, menu_id)
 		else
@@ -610,7 +573,7 @@ function Menu:slide_in_menu(id, x)
 	local menu = self:get_menu(id)
 	if not menu then return end
 	self:activate_menu(id)
-	self:tween(-(display.width / 2 - menu.width / 2 - x), 0, function(offset) self:set_offset_x(offset) end)
+	self:tween(-math.min(28*self.unit, self.ax), 0, function(offset) self:set_offset_x(offset) end)
 	self.opacity = 1 -- in case tween above canceled fade in animation
 end
 
@@ -639,7 +602,7 @@ function Menu:activate_selected_item(shortcut, is_pointer)
 				self:select_index(1, item.id)
 			end
 			self:activate_menu(item.id)
-			self:tween(self.offset_x + menu.width / 2, 0, function(offset) self:set_offset_x(offset) end)
+			self:tween(math.min(28*self.unit, self.ax), 0, function(offset) self:set_offset_x(offset) end)
 			self.opacity = 1 -- in case tween above canceled fade in animation
 		else
 			local actions = item.actions or menu.item_actions
@@ -685,12 +648,13 @@ function Menu:move_selected_item_by(delta)
 	end
 end
 
-function Menu:on_display() self:update_dimensions() end
+function Menu:on_display() self:update_content_dimensions() end
 function Menu:on_prop_fullormaxed() self:update_content_dimensions() end
 function Menu:on_options() self:update_content_dimensions() end
 
 function Menu:handle_cursor_down()
 	if self.proximity_raw <= 0 then
+		if cursor.y < self.current.top then return end
 		self.drag_last_y = cursor.y
 		self.current.fling = nil
 	else
@@ -700,7 +664,7 @@ end
 
 ---@param shortcut? Shortcut
 function Menu:handle_cursor_up(shortcut)
-	if self.proximity_raw <= -self.padding and self.drag_last_y and not self.is_dragging then
+	if cursor.y >= self.current.top and self.proximity_raw <= -self.padding and self.drag_last_y and not self.is_dragging then
 		self:activate_selected_item(shortcut, true)
 	end
 	if self.is_dragging then
@@ -780,7 +744,7 @@ end
 ---@param offset integer
 ---@param immediate? boolean
 function Menu:navigate_by_page(offset, immediate)
-	local items_per_page = round((self.current.height / self.scroll_step) * 0.4)
+	local items_per_page = math.max(1,round((self.current.height / self.scroll_step) * 0.4))
 	self:navigate_by_items(items_per_page * offset, immediate)
 end
 
@@ -851,7 +815,7 @@ function search_items(items, query, recursive, prefix)
 			haystacks[#haystacks + 1] = item.title
 			flat_items[#flat_items + 1] = item
 
-			if item.items and recursive then
+			if item.items and recursive and not (prefix and item.search_alias) then
 				itable_append(result, search_items(item.items, query, recursive, prefixed_title))
 			end
 		end
@@ -868,11 +832,11 @@ function search_items(items, query, recursive, prefix)
 
 		if item.selectable ~= false and not (item.items and recursive) and not seen[item] then
 			local bold = item.bold or options.font_bold
-			local font_color = item.active and fgt or bgt
+			local font_color = bgt
 			local ass_safe_title = highlight_match(matched_title, positions, font_color, bold) or nil
 			local new_item = table_assign({}, item)
-			new_item.title = prefixed_title
-			new_item.ass_safe_title = prefix and prefix .. ' / ' .. (ass_safe_title or '') or ass_safe_title
+			new_item.title = prefixed_title; new_item.search_path = prefix; new_item.search_leaf = item.title; new_item.search_match = ass_safe_title
+			new_item.ass_safe_title = prefix and ass_escape(prefix) .. ' / ' .. (ass_safe_title or ass_escape(item.title or '')) or ass_safe_title
 			new_item.score = score
 			result[#result + 1] = new_item
 			seen[item] = true
@@ -883,7 +847,7 @@ function search_items(items, query, recursive, prefix)
 		local title = item.title and item.title:lower()
 		local hint = item.hint and item.hint:lower()
 		local bold = item.bold or options.font_bold
-		local font_color = item.active and fgt or bgt
+		local font_color = bgt
 		local ass_safe_title = nil
 		local prefixed_title = prefix and prefix .. ' / ' .. (item.title or '') or item.title
 		if item.selectable ~= false and not (item.items and recursive) and not seen[item] then
@@ -923,8 +887,8 @@ function search_items(items, query, recursive, prefix)
 
 			if match then
 				local new_item = table_assign({}, item)
-				new_item.title = prefixed_title
-				new_item.ass_safe_title = prefix and prefix .. ' / ' .. (ass_safe_title or '') or ass_safe_title
+				new_item.title = prefixed_title; new_item.search_path = prefix; new_item.search_leaf = item.title; new_item.search_match = ass_safe_title
+				new_item.ass_safe_title = prefix and ass_escape(prefix) .. ' / ' .. (ass_safe_title or ass_escape(item.title or '')) or ass_safe_title
 				new_item.score = score
 				result[#result + 1] = new_item
 			end
@@ -1376,13 +1340,12 @@ function Menu:render()
 
 	local ass = assdraw.ass_new()
 	local icon_size = self.font_size
-
 	---@param menu MenuStack
 	---@param x number
 	---@param pos number Horizontal position index. 0 = current menu, <0 parent menus, >1 submenu.
-	local function draw_menu(menu, x, pos)
-		local is_current, is_parent, is_submenu = pos == 0, pos < 0, pos > 0
-		local menu_opacity = (pos == 0 and 1 or config.opacity.submenu ^ math.abs(pos)) * self.opacity
+	local function draw_menu(menu, x)
+		local is_current=true
+		local menu_opacity=self.opacity
 		-- Scrollable content area coordinates
 		local content_rect = {
 			ax = x + self.padding,
@@ -1391,13 +1354,12 @@ function Menu:render()
 			by = menu.top + menu.height,
 		}
 		-- local ax, ay, bx, by = x + self.padding, menu.top, x + menu.width + self.padding, menu.top + menu.height
-		local draw_title = menu.is_root and menu.title or menu.search
 		local scroll_clip = '\\clip(0,' .. content_rect.ay .. ',' .. display.width .. ',' .. content_rect.by .. ')'
 		local start_index = math.floor(menu.scroll_y / self.scroll_step) + 1
 		local end_index = math.ceil((menu.scroll_y + menu.height) / self.scroll_step)
 		local bg_rect = {
 			ax = x,
-			ay = content_rect.ay - (draw_title and self.scroll_step or 0) - self.padding,
+			ay = content_rect.ay - self.head - self.padding,
 			bx = content_rect.bx + self.padding,
 			by = content_rect.by + self.padding,
 		}
@@ -1405,34 +1367,22 @@ function Menu:render()
 		local blur_action_index = self.mouse_nav and menu.action_index ~= nil
 
 		-- Background
-		ass:rect(bg_rect.ax, bg_rect.ay, bg_rect.bx, bg_rect.by, {
-			color = bg,
-			opacity = menu_opacity * config.opacity.menu,
-			radius = state.radius > 0 and math.min(state.radius + self.padding, state.radius * 3) or 0,
-		})
-
-		if is_parent then
-			cursor:zone('primary_down', bg_rect, self:create_action(function() self:slide_in_menu(menu.id, x) end))
-		end
+		Cinema.panel(ass,bg_rect.ax,bg_rect.ay,bg_rect.bx,bg_rect.by,23*self.unit,
+			menu_opacity,config.opacity.menu)
 
 		-- Scrollbar
 		if menu.scroll_height > 0 then
-			local groove_height = menu.height - 2
-			local thumb_height = math.max((menu.height / (menu.scroll_height + menu.height)) * groove_height, 40)
+			local groove_height = math.max(menu.height - 2,1)
+			local thumb_height = math.min(groove_height,math.max((menu.height / (menu.scroll_height + menu.height)) * groove_height, 25*self.unit))
 			local thumb_y = content_rect.ay + 1 + ((menu.scroll_y / menu.scroll_height) * (groove_height - thumb_height))
-			local sax = content_rect.bx - round(self.scrollbar_size / 2)
+			local sax = content_rect.bx + self.unit
 			local sbx = sax + self.scrollbar_size
-			ass:rect(sax, thumb_y, sbx, thumb_y + thumb_height, {color = fg, opacity = menu_opacity * 0.8})
+			ass:rect(sax, thumb_y, sbx, thumb_y + thumb_height, {radius=self.scrollbar_size/2,color = fg, opacity = menu_opacity * 0.35})
 		end
 
-		-- Draw submenu if selected
-		local submenu_rect, current_item = nil, is_current and menu.selected_index and menu.items[menu.selected_index]
-		local submenu_is_hovered = false
-		if current_item and current_item.items then
-			submenu_rect = draw_menu(current_item --[[@as MenuStack]], bg_rect.bx + self.gap, 1)
-			cursor:zone('primary_down', submenu_rect, self:create_action(function(shortcut)
-				self:activate_selected_item(shortcut, true)
-			end))
+		if #menu.items==0 then
+			ass:txt((content_rect.ax+content_rect.bx)/2,content_rect.ay+menu.height/2,5,
+				menu.search and '没有匹配的项目' or t('Empty'),{size=self.font_size_hint,color=fg,opacity=menu_opacity*.68})
 		end
 
 		---@type MenuAction|nil
@@ -1451,61 +1401,41 @@ function Menu:render()
 			local is_selected = menu.selected_index == index
 			local item_rect_hitbox = {
 				ax = content_rect.ax,
-				ay = math.max(item_ay, bg_rect.ay),
-				bx = bg_rect.bx + (item.items and self.gap or -self.padding), -- to bridge the submenu gap with cursor
-				by = math.min(item_ay + self.scroll_step, bg_rect.by),
+				ay = math.max(item_ay, content_rect.ay),
+				bx = content_rect.bx,
+				by = math.min(item_ay + self.scroll_step, content_rect.by),
 			}
 
-			local has_background = is_selected or item.active
-			local next_item = menu.items[index + 1]
-			local next_is_active = next_item and next_item.active
-			local next_has_background = menu.selected_index == index + 1 or next_is_active
-			local font_color = item.active and fgt or bgt
+			local font_color = item.danger and '9E99FF' or (item.active or is_selected) and config.color.match or bgt
 			local actions = is_selected and (item.actions or menu.item_actions) -- not nil = actions are visible
 			local action = actions and actions[menu.action_index] -- not nil = action is selected
 
 			if action then selected_action = action end
 
-			-- Separator
-			if item_by < content_rect.by and ((not has_background and not next_has_background) or item.separator) then
-				local ay, by = item_by, item_by + self.separator_size
-				if has_background then
-					ay, by = ay + self.separator_size, by + self.separator_size
-				elseif next_has_background then
-					ay, by = ay - self.separator_size, by - self.separator_size
-				end
-				ass:rect(
-					content_rect.ax + self.item_padding, ay, content_rect.bx - self.item_padding, by,
-					{color = fg, opacity = menu_opacity * (item.separator and 0.13 or 0.04)}
-				)
+			local s=self.unit
+			if item.separator and item_by<content_rect.by then
+				ass:rect(content_ax,item_by,content_bx,item_by+self.separator_size,{color=fg,opacity=menu_opacity*.115,clip=item_clip})
 			end
-
-			-- Background
-			local highlight_opacity = 0 + (item.active and 0.8 or 0) + (is_selected and 0.15 or 0)
-			if highlight_opacity > 0 then
-				ass:rect(content_rect.ax, item_ay, content_rect.bx, item_by, {
-					radius = state.radius,
-					color = fg,
-					opacity = highlight_opacity * menu_opacity,
-					clip = item_clip,
-				})
+			if item.active or is_selected then
+				ass:rect(content_rect.ax,item_ay+1,content_rect.bx,item_by-1,{
+					radius=11*s,color=item.danger and '8980FF' or config.color.match,
+					opacity=menu_opacity*(item.active and (is_selected and .23 or .135) or .105),clip=item_clip})
 			end
-
 			local title_clip_bx = content_bx
 
 			-- Actions
 			local actions_rect
 			if is_selected and actions and #actions > 0 and not item.items then
 				local place = item.actions_place or menu.item_actions_place
-				local margin = self.gap * 2
-				local size = item_by - item_ay - margin * 2
+				local size=round(26*s)
+				local margin=(self.item_height-size)/2
 				local rect_width = size * #actions + margin * (#actions - 1)
 
 				-- Place actions outside of menu when requested and there's enough space for it
 				actions_rect = {
 					ay = item_ay + margin,
 					by = item_by - margin,
-					is_outside = place == 'outside' and display.width - bg_rect.bx + margin * 2 > rect_width,
+					is_outside = place == 'outside' and display.width - bg_rect.bx - margin * 2 > rect_width,
 				}
 				actions_rect.bx = actions_rect.is_outside and bg_rect.bx + margin + rect_width or
 					content_rect.bx - margin
@@ -1528,11 +1458,11 @@ function Menu:render()
 						actions_rect.ax = rect.ax
 
 						ass:rect(rect.ax, rect.ay, rect.bx, rect.by, {
-							radius = state.radius > 2 and state.radius - 1 or state.radius,
-							color = is_active and fg or bg,
-							border = is_active and self.gap or nil,
-							border_color = bg,
-							opacity = menu_opacity,
+							radius = size/2,
+							color = is_active and config.color.match or bg,
+							border = 1,
+							border_color = fg,
+							opacity = {primary=menu_opacity,border=menu_opacity*.16},
 							clip = item_clip,
 						})
 						ass:icon(rect.ax + size / 2, rect.ay + size / 2, size * 0.66, action.icon, {
@@ -1557,17 +1487,17 @@ function Menu:render()
 					end
 				end
 
-				title_clip_bx = actions_rect.ax - self.gap * 2
+				title_clip_bx = math.min(title_clip_bx,actions_rect.ax - self.gap * 2)
 			end
 
 			-- Selected item indicator line
 			if is_selected and not selected_action then
-				local size = round(2 * state.scale)
+				local size = round(2.5 * self.unit)
 				local v_padding = math.min(state.radius, math.ceil(self.item_height / 3))
 				ass:rect(
-					content_rect.ax - size - 1, item_ay + v_padding,
-					content_rect.ax - 1, item_by - v_padding,
-					{radius = 1 * state.scale, color = fg, opacity = menu_opacity, clip = item_clip}
+					content_rect.ax + 2, item_ay + v_padding,
+					content_rect.ax + size + 2, item_by - v_padding,
+					{radius = 1 * state.scale, color = config.color.match, opacity = menu_opacity, clip = item_clip}
 				)
 			end
 
@@ -1580,8 +1510,8 @@ function Menu:render()
 					if item.icon == 'spinner' then
 						ass:spinner(x, item_center_y, icon_size * 1.5, {color = font_color, opacity = menu_opacity * 0.8})
 					else
-						ass:icon(x, item_center_y, icon_size * 1.5, item.icon, {
-							color = font_color, opacity = menu_opacity, clip = item_clip,
+						ass:icon(x, item_center_y, icon_size * (item.items and 1.12 or 1.25), item.icon, {
+							color = font_color, opacity = menu_opacity*(item.items and not is_selected and .58 or 1), clip = item_clip,
 						})
 					end
 				end
@@ -1589,64 +1519,15 @@ function Menu:render()
 				title_clip_bx = math.min(content_bx, title_clip_bx)
 			end
 
-			local hint_clip_bx = title_clip_bx
-			if item.hint_width > 0 then
-				-- controls title & hint clipping proportional to the ratio of their widths
-				-- both title and hint get at least 50% of the width, unless they are smaller then that
-				local width = content_bx - content_ax - self.item_padding
-				local title_min = math.min(item.title_width, width * 0.5)
-				local hint_min = math.min(item.hint_width, width * 0.5)
-				local title_ratio = item.title_width / (item.title_width + item.hint_width)
-				title_clip_bx = math.min(
-					title_clip_bx,
-					round(content_ax + clamp(title_min, width * title_ratio, width - hint_min))
-				)
-			end
-
-			-- Hint
-			if item.hint then
-				item.ass_safe_hint = item.ass_safe_hint or ass_escape(item.hint)
-				local clip = '\\clip(' .. title_clip_bx + self.item_padding .. ','
-					.. math.max(item_ay, content_rect.ay) .. ',' .. hint_clip_bx .. ','
-					.. math.min(item_by, content_rect.by) .. ')'
-				ass:txt(content_bx, item_center_y, 6, item.ass_safe_hint, {
-					size = self.font_size_hint,
-					color = font_color,
-					wrap = 2,
-					opacity = 0.5 * menu_opacity,
-					clip = clip,
-				})
-			end
-
-			-- Title
-			if item.title then
-				item.ass_safe_title = item.ass_safe_title or ass_escape(item.title)
-				local clip = '\\clip(' .. content_rect.ax .. ',' .. math.max(item_ay, content_rect.ay) .. ','
-					.. title_clip_bx .. ',' .. math.min(item_by, content_rect.by) .. ')'
-				local title_x, align = content_ax, 4
-				if item.align == 'right' then
-					title_x, align = title_clip_bx, 6
-				elseif item.align == 'center' then
-					title_x, align = content_ax + (title_clip_bx - content_ax) / 2, 5
-				end
-				ass:txt(title_x, item_center_y, align, item.ass_safe_title, {
-					size = self.font_size,
-					color = font_color,
-					italic = item.italic,
-					bold = item.bold,
-					wrap = 2,
-					opacity = menu_opacity * (item.muted and 0.5 or 1),
-					clip = clip,
-				})
-			end
+			Sheet.label(self,ass,menu,item,index,content_rect,content_ax,title_clip_bx,item_center_y,is_selected,menu_opacity,font_color,item_clip)
 
 			-- Select hovered item
 			if is_current and self.mouse_nav and item.selectable ~= false then
-				if submenu_rect and cursor:direction_to_rectangle_distance(submenu_rect)
+				if (actions_rect and get_point_to_rectangle_proximity(cursor,actions_rect)<=0)
 					or actions_rect and actions_rect.is_outside and cursor:direction_to_rectangle_distance(actions_rect) then
 					blur_selected_index = false
 				else
-					if submenu_is_hovered or get_point_to_rectangle_proximity(cursor, item_rect_hitbox) <= 0 then
+					if get_point_to_rectangle_proximity(cursor, item_rect_hitbox) <= 0 then
 						blur_selected_index = false
 						menu.selected_index = index
 						if not is_selected then
@@ -1658,171 +1539,8 @@ function Menu:render()
 			end
 		end
 
-		-- Footnote / Selected action label
-		if is_current and (menu.footnote or selected_action) then
-			local height_half = self.font_size
-			local icon_x, icon_y = content_rect.ax + self.font_size / 2, bg_rect.by + height_half
-			local is_icon_hovered = false
-			local icon_hitbox = {
-				ax = icon_x - height_half,
-				ay = icon_y - height_half,
-				bx = icon_x + height_half,
-				by = icon_y + height_half,
-			}
-			is_icon_hovered = get_point_to_rectangle_proximity(cursor, icon_hitbox) <= 0
-			local text = selected_action and selected_action.label or is_icon_hovered and menu.footnote
-			local opacity = (is_icon_hovered and 1 or 0.5) * menu_opacity
-			ass:icon(icon_x, icon_y, self.font_size, is_icon_hovered and 'help' or 'help_outline', {
-				color = fg, border = state.scale, border_color = bg, opacity = opacity,
-			})
-			if text then
-				ass:txt(icon_x + self.font_size * 0.75, icon_y - self.font_size * 0.5, 7, ass_escape(text), {
-					size = self.font_size,
-					color = fg,
-					border = state.scale,
-					border_color = bg,
-					opacity = menu_opacity,
-					italic = true,
-				})
-			end
-		end
-
-		-- Menu title
-		if draw_title then
-			local title_height = self.item_height + self.padding - 3
-			local requires_submit = menu.search_debounce == 'submit'
-			local rect = {
-				ax = content_rect.ax,
-				ay = content_rect.ay - self.scroll_step - self.separator_size - 1,
-				bx = content_rect.bx,
-				by = content_rect.ay - self.separator_size - 1,
-			}
-			-- Centers
-			rect.cx, rect.cy = round(rect.ax + (rect.bx - rect.ax) / 2), round(rect.ay + (rect.by - rect.ay) / 2)
-
-			if menu.title and not menu.ass_safe_title then
-				menu.ass_safe_title = ass_escape(menu.title)
-			end
-
-			-- Background
-			if menu.search then
-				ass:rect(content_rect.ax + 3, rect.ay + 3, content_rect.bx - 3, rect.ay + title_height - 1, {
-					color = fg .. '\\1a&HFF', opacity = menu_opacity * 0.1,
-					radius = state.radius > 0 and state.radius + self.padding or 0,
-					border = 1, border_color = fg, border_opacity = menu_opacity * 0.8
-				})
-				ass:texture(content_rect.ax + 3, rect.ay + 3, content_rect.bx - 3, rect.ay + title_height - 1, 'n', {
-					size = 80, color = bg, opacity = menu_opacity * 0.1, anchor_x = content_rect.ax + 2, anchor_y = rect.ay + 2,
-				})
-			else
-				ass:rect(content_rect.ax + 2, rect.ay + 2, content_rect.bx - 2, rect.ay + title_height, {
-					color = fg, opacity = menu_opacity * 0.8,
-					radius = state.radius > 0 and state.radius + self.padding or 0,
-				})
-				ass:texture(content_rect.ax + 2, rect.ay + 2, content_rect.bx - 2, rect.ay + title_height, 'n', {
-					size = 80, color = bg, opacity = menu_opacity * 0.1,
-				})
-			end
-
-			-- Separator
-			ass:rect(
-				rect.ax, rect.by, rect.bx, rect.by + self.separator_size, {color = fg, opacity = menu_opacity * 0.2}
-			)
-
-			-- Blur selection (also activates search input) when user clicks title
-			if is_current then
-				cursor:zone('primary_down', rect, function()
-					self:select_index(nil)
-				end)
-			end
-
-			-- Title
-			if menu.search then
-				-- Icon
-				local icon_size, icon_opacity = self.font_size * 1.3, menu_opacity * (requires_submit and 0.5 or 1)
-				local icon_rect = {
-					ax = rect.ax,
-					ay = rect.ay,
-					bx = content_rect.ax + icon_size + self.item_padding * 1.5,
-					by = rect.by,
-				}
-
-				if is_current and requires_submit then
-					cursor:zone('primary_down', icon_rect, function() self:search_submit() end)
-					if get_point_to_rectangle_proximity(cursor, icon_rect) <= 0 then
-						icon_opacity = menu_opacity
-					end
-				end
-
-				ass:icon(rect.ax + icon_size / 2, rect.cy, icon_size, 'search', {
-					color = fg,
-					opacity = icon_opacity,
-					clip = '\\clip(' ..
-						icon_rect.ax .. ',' .. icon_rect.ay .. ',' .. icon_rect.bx .. ',' .. icon_rect.by .. ')',
-				})
-
-				-- Query/Placeholder
-				local cursor_height_half, cursor_thickness = round(self.font_size * 0.6), round(self.font_size / 12)
-				local cursor_ax = rect.bx + 1
-				if menu.search.query ~= '' then
-					local opts = {
-						size = self.font_size,
-						color = bgt,
-						wrap = 2,
-						opacity = menu_opacity,
-						clip = '\\clip(' .. icon_rect.bx .. ',' .. rect.ay .. ',' .. rect.bx .. ',' .. rect.by .. ')',
-					}
-					local query, cursor = menu.search.query, menu.search.cursor
-					-- Add a ZWNBSP suffix to prevent libass from trimming trailing spaces
-					local head = ass_escape(string.sub(query, 1, cursor)) .. '\239\187\191'
-					local tail_no_escape = string.sub(query, cursor + 1)
-					local tail = ass_escape(tail_no_escape) .. '\239\187\191'
-					cursor_ax = math.max(round(cursor_ax - text_width(tail_no_escape, opts)), rect.cx)
-					ass:txt(cursor_ax, rect.cy, 6, head, opts)
-					ass:txt(cursor_ax, rect.cy, 4, tail, opts)
-				else
-					local placeholder = (menu.search_style == 'palette' and menu.ass_safe_title)
-						and menu.ass_safe_title
-						or (requires_submit and t('type & ctrl+enter to search') or t('type to search'))
-					ass:txt(rect.bx, rect.cy, 6, placeholder, {
-						size = self.font_size,
-						italic = true,
-						color = bgt,
-						wrap = 2,
-						opacity = menu_opacity * 0.4,
-						clip = '\\clip(' .. rect.ax .. ',' .. rect.ay .. ',' .. rect.bx .. ',' .. rect.by .. ')',
-					})
-				end
-
-				-- Selected input indicator for submittable searches.
-				-- (input is selected when `selected_index` is `nil`)
-				if menu.search_debounce == 'submit' and not menu.selected_index then
-					local size_half = round(1 * state.scale)
-					ass:rect(
-						content_rect.ax, rect.by - size_half, content_rect.bx, rect.by + size_half,
-						{color = fg, opacity = menu_opacity}
-					)
-				end
-				local input_is_blurred = menu.search_debounce == 'submit' and menu.selected_index
-
-				-- Cursor
-				local cursor_bx = cursor_ax + cursor_thickness
-				ass:rect(cursor_ax, rect.cy - cursor_height_half, cursor_bx, rect.cy + cursor_height_half, {
-					color = fg,
-					opacity = menu_opacity * (input_is_blurred and 0.5 or 1),
-					clip = '\\clip(' .. cursor_ax .. ',' .. rect.ay .. ',' .. cursor_bx .. ',' .. rect.by .. ')',
-				})
-			else
-				ass:txt(rect.cx, rect.cy, 5, menu.ass_safe_title, {
-					size = self.font_size,
-					bold = true,
-					color = bg,
-					wrap = 2,
-					opacity = menu_opacity,
-					clip = '\\clip(' .. rect.ax .. ',' .. rect.ay .. ',' .. rect.bx .. ',' .. rect.by .. ')',
-				})
-			end
-		end
+		Sheet.footer(self,ass,menu,content_rect,menu_opacity,selected_action)
+		Sheet.header(self,ass,menu,content_rect,menu_opacity,is_current)
 
 		-- We are in mouse nav and cursor isn't hovering any item
 		if blur_selected_index then
@@ -1837,20 +1555,25 @@ function Menu:render()
 	end
 
 	-- Active menu
-	draw_menu(self.current, self.ax, 0)
-
-	-- Parent menus
-	local parent_menu = self.current.parent_menu
-	local parent_offset_x, parent_horizontal_index = self.ax, -1
-
-	while parent_menu do
-		parent_offset_x = parent_offset_x - parent_menu.width - self.padding * 2 - self.gap
-		draw_menu(parent_menu, parent_offset_x, parent_horizontal_index)
-		parent_horizontal_index = parent_horizontal_index - 1
-		parent_menu = parent_menu.parent_menu
-	end
+	draw_menu(self.current, self.ax)
 
 	return ass
 end
+
+local function refresh_shader_menu()
+	local m = Menu:is_open()
+	if m and m.cinema_source and not m.is_closing and not m.destroyed then
+		m:update(m.cinema_source)
+		request_render()
+	end
+end
+mp.observe_property('user-data/cinema/shader-status','native',refresh_shader_menu)
+local last_picture_chain
+mp.observe_property('glsl-shaders', 'native', function(_, chain)
+	local key = require('lib/shader_menu').key(chain)
+	if key == last_picture_chain then return end
+	last_picture_chain = key
+	refresh_shader_menu()
+end)
 
 return Menu

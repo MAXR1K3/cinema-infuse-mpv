@@ -1,5 +1,13 @@
 let subtitleItemId = '', subtitleRequest = 0;
 let subtitleBusy = false;
+function resetSubtitleSource(id) {
+  if(subtitleItemId!==id)return;
+  subtitleRequest++;subtitleBusy=false;
+  $('#subtitle-results').replaceChildren();
+  $('#subtitle-status').classList.remove('error');
+  $('#subtitle-status').textContent='片源已切换，请重新搜索以匹配当前版本。';
+  $('#subtitle-search-button').disabled=false;
+}
 function subtitleLinks(query, coordinate = '') {
   const providers = $('#subtitle-providers'); providers.replaceChildren();
   for (const [name,url] of [['SubHD',`https://subhd.tv/search/${encodeURIComponent(query)}`],['字幕库',`https://zimuku.org/search?q=${encodeURIComponent(`${query} ${coordinate}`.trim())}`]]) {
@@ -28,8 +36,9 @@ function resultRow(result, itemId) {
   const meta = document.createElement('p'); meta.textContent = [result.providerName,result.language,result.format,...result.reasons].filter(Boolean).join(' · ');
   const badge = document.createElement('span'); badge.className = `subtitle-match${result.match === '本集匹配' ? ' exact' : ''}`; badge.textContent = result.match; copy.append(badge,heading,meta);
   const actions = document.createElement('div'); actions.className = 'subtitle-result-actions';
-  const download = document.createElement('button'); download.type = 'button'; download.className = 'subtitle-download'; download.textContent = '↓ 下载字幕';
+  const download = document.createElement('button'); download.type = 'button'; download.className = 'subtitle-download'; action(download,'download','下载字幕');
   download.addEventListener('click',async () => {
+    const downloadRequest=subtitleRequest;
     download.disabled = true; download.textContent = '下载中…';
     try {
       const response = await fetch(`/api/subtitles/${encodeURIComponent(itemId)}/download/${encodeURIComponent(result.id)}`);
@@ -37,11 +46,11 @@ function resultRow(result, itemId) {
       const filename = decodeURIComponent((response.headers.get('Content-Disposition') || '').match(/filename\*=UTF-8''([^;]+)/i)?.[1] || 'subtitle.srt');
       const blob = await response.blob(), objectUrl = URL.createObjectURL(blob);
       const a = document.createElement('a'); a.href = objectUrl; a.download = filename; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(objectUrl),60000);
-      download.textContent = '✓ 已下载';
-      if (detailItem?.id === itemId) $('#subtitle-status').textContent = `已提交浏览器下载：${filename}。将字幕拖入 mpv 即可加载。`;
+      action(download,'check','已下载');
+      if (downloadRequest===subtitleRequest && detailItem?.id === itemId) $('#subtitle-status').textContent = `已提交浏览器下载：${filename}。将字幕拖入 mpv 即可加载。`;
     } catch (error) {
-      download.textContent = '重试下载';
-      if (detailItem?.id === itemId) { $('#subtitle-status').textContent = `${error.message}；可点此结果的“原站”继续。`; $('#subtitle-status').classList.add('error'); }
+      action(download,'restart','重试下载');
+      if (downloadRequest===subtitleRequest && detailItem?.id === itemId) { $('#subtitle-status').textContent = `${error.message}；可点此结果的“原站”继续。`; $('#subtitle-status').classList.add('error'); }
     } finally { download.disabled = false; }
   });
   const original = document.createElement('a'); original.textContent = '原站 ↗'; original.href = result.url; original.target = '_blank'; original.rel = 'noopener noreferrer';

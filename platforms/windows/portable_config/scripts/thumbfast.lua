@@ -49,7 +49,7 @@ local options = {
     -- Specifies a blacklist of video extensions to ignore
     blacklist_ext = "bdmv,ifo",
 
-    -- excluded directories for shared, #windows: ["X:", "Z:", "F:/Download/", "Download"]
+    -- excluded directories for shared, #windows: ["X:", "Download"]
     excluded_dir = [[
         []
     ]],

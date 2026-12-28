@@ -29,7 +29,7 @@ end
 function Speed:on_coordinates()
 	self.height, self.width = self.by - self.ay, self.bx - self.ax
 	self.notch_spacing = self.width / (self.notches + 1)
-	self.font_size = round(self.height * 0.48 * options.font_scale)
+	self.font_size = round(math.min(self.height * .45 * options.font_scale, self.width * .28))
 end
 function Speed:on_options() self:on_coordinates() end
 
@@ -107,7 +107,7 @@ function Speed:render()
 	local visibility = self:get_visibility()
 	local opacity = self.dragging and 1 or visibility
 
-	if opacity <= 0 then return end
+	if opacity <= 0 or self.width < 5 or self.height < 6 then return end
 
 	cursor:zone('primary_down', self, function()
 		self:handle_cursor_down()
@@ -119,9 +119,12 @@ function Speed:render()
 
 	local ass = assdraw.ass_new()
 
-	-- Background
+	-- This is inside the transport glass. Use a single lightweight inset.
+	local hover = self.dragging or self.proximity_raw <= 0
+	local accent = config.color.match
 	ass:rect(self.ax, self.ay, self.bx, self.by, {
-		color = bg, radius = state.radius, opacity = opacity * config.opacity.speed,
+		color = hover and accent or fg, radius = math.min(self.height * .32, self.width/2),
+		opacity = opacity * config.opacity.speed * (hover and .26 or .11),
 	})
 
 	-- Coordinates
@@ -138,9 +141,9 @@ function Speed:render()
 	end
 	local nearest_notch_speed = round(speed_at_center / self.notch_every) * self.notch_every
 	local nearest_notch_x = half_x + (((nearest_notch_speed - speed_at_center) / self.notch_every) * self.notch_spacing)
-	local guide_size = math.floor(self.height / 7.5)
+	local guide_size = math.max(1, self.height * .12)
 	local notch_by = by - guide_size
-	local notch_ay_big = ay + round(self.font_size * 1.1)
+	local notch_ay_big = ay + self.height * .58
 	local notch_ay_medium = notch_ay_big + ((notch_by - notch_ay_big) * 0.2)
 	local notch_ay_small = notch_ay_big + ((notch_by - notch_ay_big) * 0.4)
 	local from_to_index = math.floor(self.notches / 2)
@@ -150,42 +153,37 @@ function Speed:render()
 
 		if notch_speed >= 0 and notch_speed <= 100 then
 			local notch_x = nearest_notch_x + (i * self.notch_spacing)
-			local notch_thickness = 1
+			local notch_thickness = math.max(.5, self.height*.014)
 			local notch_ay = notch_ay_small
-			if (notch_speed % (self.notch_every * 10)) < 0.00000001 then
+			local tick = round(notch_speed / self.notch_every)
+			if tick % 10 == 0 then
 				notch_ay = notch_ay_big
-				notch_thickness = 1.5
-			elseif (notch_speed % (self.notch_every * 5)) < 0.00000001 then
+				notch_thickness = notch_thickness * 1.5
+			elseif tick % 5 == 0 then
 				notch_ay = notch_ay_medium
 			end
 
-			ass:rect(notch_x - notch_thickness, notch_ay, notch_x + notch_thickness, notch_by, {
-				color = fg,
-				border = 1,
-				border_color = bg,
-				opacity = math.min(1.2 - (math.abs((notch_x - ax - half_width) / half_width)), 1) * opacity,
-			})
+			local distance = math.abs(notch_x - half_x)
+			if distance > notch_thickness * 2 and distance < half_width * .93 then
+				ass:rect(notch_x - notch_thickness, notch_ay, notch_x + notch_thickness, notch_by, {
+					color = fg, radius = notch_thickness,
+					opacity = (1 - distance / half_width) * opacity * .85,
+				})
+			end
 		end
 	end
 
 	-- Center guide
-	ass:new_event()
-	ass:append('{\\rDefault\\an7\\blur0\\bord1\\shad0\\1c&H' .. fg .. '\\3c&H' .. bg .. '}')
-	ass:opacity(opacity)
-	ass:pos(0, 0)
-	ass:draw_start()
-	ass:move_to(half_x, by - 2 - guide_size)
-	ass:line_to(half_x + guide_size, by - 2)
-	ass:line_to(half_x - guide_size, by - 2)
-	ass:draw_stop()
+	local marker = math.max(1, self.height*.035)
+	ass:rect(half_x-marker, notch_ay_big, half_x+marker, notch_by, {
+		color = accent, radius = marker, opacity = opacity,
+	})
 
 	-- Speed value
-	local speed_text = (round(state.speed * 100) / 100) .. 'x'
+	local speed_text = (round(state.speed * 100) / 100) .. '×'
 	ass:txt(half_x, ay + (notch_ay_big - ay) / 2, 5, speed_text, {
-		size = self.font_size,
-		color = bgt,
-		border = options.text_border * state.scale,
-		border_color = bg,
+		size = self.font_size, font = 'Segoe UI', bold = true,
+		color = (hover or state.speed ~= 1) and accent or fg,
 		opacity = opacity,
 	})
 

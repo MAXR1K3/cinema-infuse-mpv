@@ -19,12 +19,14 @@ test('real mpv advances in the same process, restores next-item position, and qu
   header.write('RIFF');header.writeUInt32LE(data.length+36,4);header.write('WAVEfmt ',8);header.writeUInt32LE(16,16);header.writeUInt16LE(1,20);header.writeUInt16LE(1,22);header.writeUInt32LE(rate,24);header.writeUInt32LE(rate*2,28);header.writeUInt16LE(2,32);header.writeUInt16LE(16,34);header.write('data',36);header.writeUInt32LE(data.length,40);
   const entries=[];
   for(let n=1;n<=3;n++) {const media=path.join(root,`e${n}.wav`);await fs.writeFile(media,Buffer.concat([header,data]));entries.push({media,item:{embyId:String(n)},context:{kind:'emby',server:'fixture',userId:'u',itemId:String(n),item:{id:`emby-${n}`}},sourceId:`source${n}`,source:{height:2160,range:'HDR10'},startSeconds:n===2?7:20,title:`Episode ${n}`});}
-  let queue;
+  // Keep the first metadata request pending until EOF, regardless of mpv cold-start time.
+  let queue, releasePrefetch;
+  const delayed=new Promise(resolve=>{releasePrefetch=resolve});
   const store=createProgressStore({directory:root,onUpdate:async(context,record,event)=>{if(event==='start') await queue.ensureNext(context);}});
-  queue=createPlaybackQueue({directory:root,store,resolveNext:async item=>entries[Number(item.embyId)]?.item || null,prepare:async item=>{await sleep(1200);return entries[Number(item.embyId)-1];}});
+  queue=createPlaybackQueue({directory:root,store,resolveNext:async item=>entries[Number(item.embyId)]?.item || null,prepare:async item=>{await delayed;return entries[Number(item.embyId)-1];}});
   const tracked=await queue.start(entries[0]);
   const pipe=process.platform==='win32'?`\\\\.\\pipe\\cinema-next-${randomUUID()}`:path.join(root,'mpv.sock');
-  const player=await launchTrackedPlayer({executable,...entries[0],context:entries[0].context,store,tracked,spawnPlayer:(exe,args,options)=>spawn(exe,['--no-config','--vo=null','--ao=null','--terminal=no','--force-window=no','--idle=yes','--pause=yes',`--input-ipc-server=${pipe}`,...args],{...options,windowsHide:true})});
+  const player=await launchTrackedPlayer({executable,...entries[0],context:entries[0].context,store,tracked,spawnPlayer:(exe,args,options)=>spawn(exe,['--no-config','--vo=null','--ao=null','--terminal=no','--force-window=no','--idle=yes','--pause=yes',`--input-ipc-server=${pipe}`,...args.filter(s=>!/^--(?:idle|input-ipc-server|config-dir)=/.test(s))],{...options,windowsHide:true})});
   player.child.ref();t.after(()=>{if(player.child.exitCode===null)player.child.kill()});
   const read=async()=>JSON.parse(await fs.readFile(tracked.queueFile,'utf8'));
   let socket;await until(async()=>{socket=await new Promise((resolve,reject)=>{const s=net.connect(pipe,()=>resolve(s));s.once('error',reject)});return socket;},Boolean);
@@ -35,9 +37,12 @@ test('real mpv advances in the same process, restores next-item position, and qu
   await until(async()=>JSON.parse(await fs.readFile(firstFile,'utf8')),s=>s.position>19);
   await command(['set_property','sub-delay',3]);
   await command(['seek',89.7,'absolute+exact']);await command(['set_property','pause',false]);
-  await until(async()=>JSON.parse(await fs.readFile(firstFile,'utf8')),s=>s.event==='stopped');
+  await until(()=>command(['get_property','eof-reached']),response=>response.data===true);
   assert.equal((await read()).entries[entries[0].media].next,undefined,'EOF occurs before the delayed metadata prefetch finishes');
+  releasePrefetch();
   await until(read,q=>q.entries[entries[0].media]?.next);
+  await until(()=>command(['get_property','user-data/cinema/up-next']),r=>r.data?.eof && r.data.seconds>0);
+  await until(async()=>JSON.parse(await fs.readFile(firstFile,'utf8')),s=>s.event==='stopped');
   const secondFile=(await read()).entries[entries[1].media].file;
   const second=await until(async()=>JSON.parse(await fs.readFile(secondFile,'utf8')),s=>s.position>=7 && s.position<9);
   assert.ok(second.position<9,'next item uses its own resume, never the first item start');

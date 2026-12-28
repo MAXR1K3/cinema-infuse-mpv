@@ -1,3 +1,5 @@
+local labels = require('lib/track_labels')
+
 ---@alias OpenCommandMenuOptions {submenu?: string; mouse_nav?: boolean; on_close?: string | string[]}
 ---@param data MenuData
 ---@param opts? OpenCommandMenuOptions
@@ -72,7 +74,12 @@ function create_self_updating_menu_opener(opts)
 		local active = opts.active_prop and mp.get_property_native(opts.active_prop) or nil
 		local menu
 
-		local function update() menu:update_items(opts.serializer(list, active)) end
+		local function serialize()
+			local entries = list or {}
+			local rows, selected_index = opts.serializer(entries, active)
+			return labels.decorate(opts.type, entries, rows), selected_index
+		end
+		local function update() menu:update_items(serialize()) end
 
 		local ignore_initial_list = true
 		local function handle_list_prop_change(name, value)
@@ -100,7 +107,7 @@ function create_self_updating_menu_opener(opts)
 			menu:close()
 		end
 
-		local initial_items, selected_index = opts.serializer(list, active)
+		local initial_items, selected_index = serialize()
 
 		---@type MenuAction[]
 		local actions = opts.actions or {}
@@ -219,40 +226,15 @@ function create_select_tracklist_type_menu_opener(opts)
 		return tonumber(mp.get_property(opts.prop)), snd and tonumber(mp.get_property(snd.prop)) or nil
 	end
 
-	local function escape_codec(str)
-		if not str or str == '' then return '' end
-	
-		local codec_map = {
-			mpeg2 = "mpeg2",
-			dvvideo = "dv",
-			pcm = "pcm",
-			pgs = "pgs",
-			subrip = "srt",
-			vtt = "vtt",
-			dvd_sub = "vob",
-			dvb_sub = "dvb",
-			dvb_tele = "teletext",
-			arib = "arib"
-		}
-	
-		for key, value in pairs(codec_map) do
-			if str:find(key) then
-				return value
-			end
-		end
-	
-		return str
-	end
-
 	local function serialize_tracklist(tracklist)
 		local items = {}
 
 		if opts.load_command then
+			local names = {audio = 'Load audio', video = 'Load video', sub = 'Load subtitles'}
 			items[#items + 1] = {
-				title = t('Load'),
-				bold = true,
-				italic = true,
-				hint = t('open file'),
+				title = t(names[opts.type] or 'Load'),
+				icon = 'folder_open',
+				hint = labels.zh and '浏览本地文件' or t('open file'),
 				value = '{load}',
 				actions = opts.download_command
 					and {{name = 'download', icon = 'language', label = t('Search online')}}
@@ -265,10 +247,10 @@ function create_select_tracklist_type_menu_opener(opts)
 
 		local track_prop_index, snd_prop_index = get_props()
 		local filename = mp.get_property_native('filename/no-ext')
-		local escaped_filename = filename and regexp_escape(filename)
 		local first_item_index = #items + 1
+		local hidden = opts.enable_prop and mp.get_property_bool(opts.enable_prop) == false
+		local secondary_hidden = snd and snd.enable_prop and mp.get_property_bool(snd.enable_prop) == false
 		local active_index = nil
-		local disabled_item = nil
 		local track_actions = nil
 		local track_external_actions = {}
 
@@ -284,43 +266,15 @@ function create_select_tracklist_type_menu_opener(opts)
 
 		for _, track in ipairs(tracklist) do
 			if track.type == opts.type then
-				local hint_values = {}
 				local track_selected = track.selected and track.id == track_prop_index
 				local snd_selected = snd and track.id == snd_prop_index
-				local function h(value)
-					value = trim(value)
-					if #value > 0 then hint_values[#hint_values + 1] = value end
+				local title, hint = labels.track(track, filename, snd_selected)
+				if labels.zh and ((track_selected and hidden) or (snd_selected and secondary_hidden)) then
+					hint = '已隐藏' .. (hint ~= '' and ' · ' .. hint or '')
 				end
-
-				if track.lang then h(track.lang) end
-				if track['demux-h'] then
-					h(track['demux-w'] and (track['demux-w'] .. 'x' .. track['demux-h']) or (track['demux-h'] .. 'p'))
-				end
-				if track['demux-fps'] then h(string.format('%.5g fps', track['demux-fps'])) end
-				if track['codec'] then h(escape_codec(track.codec)) end
-				if track['audio-channels'] then
-					h(track['audio-channels'] == 1
-						and t('%s channel', track['audio-channels'])
-						or t('%s channels', track['audio-channels']))
-				end
-				if track['demux-samplerate'] then h(string.format('%.3g kHz', track['demux-samplerate'] / 1000)) end
-				if track['demux-bitrate'] then h(string.format('%.0f kbps', track['demux-bitrate'] / 1000)) end
-				if track.forced then h(t('forced')) end
-				if track.default then h(t('default')) end
-				if track.external then
-					local extension = track.title:match('%.([^%.]+)$')
-					if track.title and escaped_filename and extension then
-						track.title = trim(track.title:gsub(escaped_filename .. '%.?', ''):gsub('%.?([^%.]+)$', ''))
-						if track.title == '' or track.lang and track.title:lower() == track.lang:lower() then
-							track.title = nil
-						end
-					end
-					h(t('external'))
-				end
-
 				items[#items + 1] = {
-					title = (track.title and track.title or t('Track %s', track.id)),
-					hint = table.concat(hint_values, ', '),
+					title = title,
+					hint = hint,
 					value = track.id,
 					active = track_selected or snd_selected,
 					italic = snd_selected,
@@ -329,13 +283,13 @@ function create_select_tracklist_type_menu_opener(opts)
 				}
 
 				if track_selected then
-					if disabled_item then disabled_item.active = false end
 					active_index = #items
 				end
 			end
 		end
 
-		return items, active_index or first_item_index
+		labels.disambiguate(items)
+		return items, active_index or math.min(first_item_index, #items)
 	end
 
 	local function reload(id)
@@ -371,7 +325,7 @@ function create_select_tracklist_type_menu_opener(opts)
 
 	---@param event MenuEventKey
 	local function handle_key(event)
-		if event.selected_item then
+		if event.selected_item and event.selected_item.value ~= '{load}' then
 			if event.id == 'f5' then
 				reload(event.selected_item.value)
 			elseif event.id == 'del' then
@@ -381,8 +335,9 @@ function create_select_tracklist_type_menu_opener(opts)
 	end
 
 	return create_self_updating_menu_opener({
-		title = opts.title,
-		footnote = t('Toggle to disable.') .. ' ' .. t('Paste path or url to add.'),
+		title = labels.zh and ({audio='音轨', video='视频轨', sub='字幕'})[opts.type] or opts.title,
+		footnote = labels.zh and (snd and '再选可关闭 · Shift + 单击设为次字幕 · Ctrl + V 添加' or '再选可关闭 · Ctrl + V 添加轨道')
+			or t('Toggle to disable.') .. ' ' .. t('Paste path or url to add.'),
 		type = opts.type,
 		list_prop = 'track-list',
 		serializer = serialize_tracklist,
@@ -435,7 +390,7 @@ function open_file_navigation_menu(directory_path, handle_activate, opts)
 					if drive then
 						local drive_path = normalize_path(drive)
 						items[#items + 1] = {
-							title = drive, hint = t('drive'), value = drive_path, active = opts.active_path == drive_path,
+							title = drive, hint = t('drive'), icon = 'storage', value = drive_path, active = opts.active_path == drive_path,
 						}
 						if selected_path == drive_path then selected_index = #items end
 					end
@@ -477,11 +432,20 @@ function open_file_navigation_menu(directory_path, handle_activate, opts)
 		end
 
 		back_path = items[#items] and items[#items].value
+		if back_path then
+			local parent = items[#items]
+			parent.icon = 'arrow_upward'
+			if labels.zh then
+				parent.title = back_path == '{drives}' and '所有驱动器' or '上一级目录'
+				parent.hint = 'Alt + ↑'
+			end
+		end
 		local selected_index = #items + 1
 
 		for _, dir in ipairs(directories) do
 			items[#items + 1] = {
-				title = dir .. ' ' .. separator,
+				title = dir,
+				icon = 'folder',
 				value = join_path(path, dir),
 				bold = true,
 				actions = opts
@@ -490,7 +454,7 @@ function open_file_navigation_menu(directory_path, handle_activate, opts)
 		end
 
 		for _, file in ipairs(files) do
-			items[#items + 1] = {title = file, value = join_path(path, file), actions = opts.file_actions}
+			items[#items + 1] = {title = file, icon = 'insert_drive_file', value = join_path(path, file), actions = opts.file_actions}
 		end
 
 		for index, item in ipairs(items) do
@@ -520,13 +484,13 @@ function open_file_navigation_menu(directory_path, handle_activate, opts)
 		local items, selected_index, error = serialize_items(path, current_directory)
 		if error then
 			msg.error(error)
-			items = {{title = 'Something went wrong. See console for errors.', selectable = false, muted = true}}
+			items = {{title = t('Something went wrong.'), hint = t('See console for details.'), selectable = false, muted = true}}
 		end
 
 		local title = opts.title
 		if not title then
 			if path == '{drives}' then
-				title = 'Drives'
+				title = t('Drives')
 			else
 				local serialized = serialize_path(path)
 				title = serialized and serialized.basename .. separator or '??'
@@ -606,6 +570,27 @@ do
 	local menu_items = nil
 
 	local function is_uosc_menu_comment(v) return v:match('^!') or v:match('^menu:') end
+
+	-- These input.conf tags are expanded by the native menu. Offer the same
+	-- destinations in uosc without replacing the native bindings or caching
+	-- a snapshot of the current file's tracks.
+	local function add_native_selector(items, comment, title)
+		local tag = comment:match('#@(%S+)')
+		local function add(name, binding, hint)
+			items[#items + 1] = {title = name, value = 'script-binding uosc/' .. binding, hint = hint}
+		end
+		if tag == 'tracks' then
+			add(labels.zh and '视频轨' or t('Video'), 'video')
+			add(labels.zh and '音轨' or t('Audio'), 'audio')
+			add(t('Subtitles'), 'subtitles')
+		elseif tag == 'tracks/sub-secondary' then
+			add(trim(title), 'subtitles', labels.zh and 'Shift + 单击选择' or 'Shift + Enter')
+		elseif tag == 'chapters' then
+			add(trim(title), 'chapters')
+		elseif tag == 'editions' then
+			add(trim(title), 'editions')
+		end
+	end
 
 	-- Returns all relevant bindings from `input.conf`, even if they are overwritten
 	-- (same key bound to something else later) or have no keys (uosc menu items).
@@ -710,7 +695,9 @@ do
 							if title_part:sub(1, 3) == '---' then
 								local last_item = target_menu.items[#target_menu.items]
 								if last_item then last_item.separator = true end
-							elseif command ~= 'ignore' then
+							elseif command == 'ignore' then
+								add_native_selector(target_menu.items, comment, title_part)
+							else
 								local item = {
 									title = title_part,
 									hint = not is_dummy and keybind_to_human(key) or nil,
@@ -746,13 +733,21 @@ function get_keybinds_items()
 	)
 	local binds_dump = itable_join(find_active_keybindings(), no_key_menu_binds)
 	local ids = {}
+	local captions = {}
+	for _, entry in ipairs(get_all_user_bindings()) do
+		local caption = (entry.comment or ''):match('menu:%s*([^#]+)')
+		if caption and entry.cmd and entry.cmd ~= 'ignore' and entry.cmd ~= '' then
+			captions[entry.cmd] = trim(caption):gsub('%s*>%s*',' / ')
+		end
+	end
 
 	-- Convert to menu items
 	for _, bind in pairs(binds_dump) do
 		local id = bind.key .. '<>' .. bind.cmd
 		if not ids[id] then
 			ids[id] = true
-			items[#items + 1] = {title = bind.cmd, hint = keybind_to_human(bind.key) or bind.key, value = bind.cmd}
+			local key = bind.key~='#' and bind.key~='_' and (keybind_to_human(bind.key) or bind.key) or nil
+			items[#items + 1] = {title = captions[bind.cmd] or bind.cmd, hint = key, value = bind.cmd, keycap = key~=nil}
 		end
 	end
 
@@ -1102,13 +1097,13 @@ function open_subtitle_downloader()
 					#sub.attributes.files > 0
 			end)
 			local items = itable_map(subs, function(sub)
-				local hints = {sub.attributes.language}
+				local hints = {labels.language(sub.attributes.language)}
 				if sub.attributes.foreign_parts_only then hints[#hints + 1] = t('foreign parts only') end
 				if sub.attributes.hearing_impaired then hints[#hints + 1] = t('hearing impaired') end
 				local url = sub.attributes.url
 				return {
 					title = sub.attributes.release,
-					hint = table.concat(hints, ', '),
+					hint = table.concat(hints, ' · '),
 					value = {kind = 'file', id = sub.attributes.files[1].file_id, url = url},
 					keep_open = true,
 					actions = url and

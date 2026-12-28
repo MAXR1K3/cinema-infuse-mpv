@@ -75,8 +75,8 @@ function createWebDav({directory,storeFactory=createDavVault,request=fetch}={}){
   for(const segment of relative){cursor+=segment+'/';breadcrumbs.push({name:decodeURIComponent(segment),path:cursor});}
   return {connection:publicConnection(c),path:url.pathname,breadcrumbs,items};
  }
- async function remoteFile(c,url,range,method='GET',{signal,cache}={}){
-  const original=url;const headers=range?{Range:range}:{};let response;
+ async function remoteFile(c,url,range,method='GET',{signal,cache,ifRange}={}){
+  const original=url;const headers=range?{Range:range}:{};if(range&&ifRange)headers['If-Range']=ifRange;let response;
   if(cache?.target && cache.target.expires>Date.now()){
    url=new URL(cache.target.url);response=await headerRequest(url,{method,headers,signal,redirect:'manual'});
    if([401,403,404,410].includes(response.status)){await response.body?.cancel();delete cache.target;url=original;response=null;}
@@ -109,8 +109,9 @@ function createWebDav({directory,storeFactory=createDavVault,request=fetch}={}){
   },
   async disconnect(id){await init();get(id);await store(id).clear();connections.delete(id);for(const [key,t]of tickets)if(t.id===id)tickets.delete(key);},
   async prepare(id,file){await init();const c=get(id),entry=c.entries.get(file);if(!entry?.video)throw Error('请先浏览目录并选择视频文件');const key=randomUUID();for(const [k,t]of tickets)if(t.expires<Date.now())tickets.delete(k);if(tickets.size>=200)tickets.delete(tickets.keys().next().value);tickets.set(key,{id,file,expires:Date.now()+24*3600000});return {key,entry,context:{kind:'webdav',server:c.url,userId:c.username,itemId:file,title:entry.name}};},
-  async stream(key,range,method='GET',{signal}={}){
-   const ticket=tickets.get(key);if(!ticket||ticket.expires<Date.now())throw Error('播放连接已过期，请重新打开影片');const c=get(ticket.id);const response=await remoteFile(c,safeTarget(c.url,ticket.file),range,method,{signal,cache:ticket});
+  active(key){const ticket=tickets.get(key);return !!ticket&&ticket.expires>Date.now()&&connections.has(ticket.id);},
+  async stream(key,range,method='GET',{signal,ifRange}={}){
+   const ticket=tickets.get(key);if(!ticket||ticket.expires<Date.now())throw Error('播放连接已过期，请重新打开影片');ticket.expires=Date.now()+24*3600000;const c=get(ticket.id);const response=await remoteFile(c,safeTarget(c.url,ticket.file),range,method,{signal,ifRange,cache:ticket});
 
    return response;
   }

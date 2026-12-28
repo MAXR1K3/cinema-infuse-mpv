@@ -1,3 +1,4 @@
+local Cinema = require('lib/cinema')
 local Element = require('elements/Element')
 
 ---@class PauseIndicator : Element
@@ -54,29 +55,25 @@ function PauseIndicator:on_options()
 end
 
 function PauseIndicator:render()
-	if self.opacity == 0 then return end
+	if self.opacity <= 0 or state.is_idle or Elements:v('buffering_indicator', 'enabled') then return end
+	if Elements.menu and Elements.menu:is_alive() then return end
 
 	local ass = assdraw.ass_new()
 
 	-- Background fadeout
 	if self.fadeout then
-		ass:rect(0, 0, display.width, display.height, {color = bg, opacity = self.opacity * 0.3})
+		ass:rect(0, 0, display.width, display.height, {color = bg, opacity = self.opacity * 0.12})
 	end
 
-	-- Icon
-	local size = round(math.min(display.width, display.height) * (self.fadeout and 0.20 or 0.15))
-	size = size + size * (1 - self.opacity)
-
-	if self.paused then
-		ass:icon(display.width / 2, display.height / 2, size, 'pause',
-			{border = 1, opacity = self.base_icon_opacity * self.opacity}
-		)
-	else
-		ass:icon(display.width / 2, display.height / 2, size * 1.2, 'play_arrow',
-			{border = 1, opacity = self.base_icon_opacity * self.opacity}
-		)
-	end
-
+	-- Keep the frosted region fixed throughout the flash. Only the glyph animates.
+	local cx, cy = display.width / 2, display.height / 2
+	local radius = math.min(34 * Cinema.geometry().s, display.height * .074, display.width * .09)
+	local a = self.opacity * self.base_icon_opacity
+	if radius < 5 or a <= 0 then return end
+	Cinema.panel(ass, cx-radius, cy-radius, cx+radius, cy+radius, radius, a, .76)
+	local size = radius * (1.36 - .14 * self.opacity)
+	ass:icon(cx + (self.paused and 0 or radius*.035), cy, size,
+		self.paused and 'pause' or 'play_arrow', {opacity = a, color = config.color.match})
 	return ass
 end
 

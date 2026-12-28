@@ -1,12 +1,18 @@
 # 第三方来源与许可
 
-此项目组合多种独立许可的软件和配置。保留每个文件的作者、版权及许可证，仓库公开不改变第三方的许可，也不代表已获得对所有代码的重新许可授权。
+[根目录 GPLv3](../LICENSE) 适用于 Cinema 的原创代码。下列独立组件保留上游条款、版权和文件头。
 
-- mpv 配置基础：https://github.com/dyphire/mpv-config 。原说明和许可索引位于 Windows portable_config 内的 README.md / LICENSE.MD。
-- uosc：https://github.com/tomasklaen/uosc ，随附 scripts/uosc/LICENSE.LGPL（LGPL 2.1）。此副本有本项目的播放界面修改；修改源码一并公开，未改用其他许可证。相关 uosc 图标/纹理字体遵循上游许可。
-- 其他 Lua、GLSL、现代 OSC 等组件：以文件内作者/来源/许可证为准，不删除已有许可头。可选 DLL、模型、Python 包和播放器二进制另行从对应上游获取。
-- Noto CJK 字体：https://github.com/notofonts/noto-cjk ，SIL Open Font License 1.1；许可证位于 portable_config/fonts/OFL-Noto.txt，版权信息亦保留在字体元数据内。
-- Node.js：https://nodejs.org/ ，Mac 运行时下载器校验官方 SHA-256，构建产物附 Node LICENSE。下载的运行时不提交到仓库。
-- Infuse 是 Firecore 的独立产品，需另行安装；本项目仅调用公开播放接口：https://support.firecore.com/hc/en-us/articles/215090997-API-for-Third-Party-Apps-Services 。
+## 仓库内的上游组件
 
-第三方服务需使用者自己的账号和授权。已清空集成脚本中的静态 API key/token；不随项目发布任何私人账号或测试媒体。
+| 组件 | 来源与许可 | 本项目处理 |
+| --- | --- | --- |
+| [uosc](https://github.com/tomasklaen/uosc) 5.12.0 | [LGPL 2.1 全文](../platforms/windows/portable_config/scripts/uosc/LICENSE.LGPL) | [修改后的源码](../platforms/windows/portable_config/scripts/uosc) 含时间轴、菜单、玻璃控制栏、着色器选择和连播提示改动，并去掉默认字幕服务密钥。 |
+| [thumbfast](https://github.com/po5/thumbfast) | [MPL 2.0](https://mozilla.org/MPL/2.0/) | [源码及原许可头](../platforms/windows/portable_config/scripts/thumbfast.lua) 随项目提供。 |
+
+## 另行安装和可选资源
+
+- [mpv](https://mpv.io/) 由使用者安装。配置与 [mpv-config](https://github.com/dyphire/mpv-config) 资源布局兼容。外部字体、第三方 GLSL 着色器和辅助工具由使用者选择性导入。请核对相应资源的条款，尤其是非商业使用限制。
+- [DeepGHS 动画识别模型](https://huggingface.co/deepghs/anime_real_cls)、[VapourSynth](https://www.vapoursynth.com/)、[vs-mlrt](https://github.com/AmusementClub/vs-mlrt)、RIFE 模型和 TensorRT 等均为独立依赖。本仓库只提供调用、转换和设置这些组件的代码。
+- [Node.js](https://nodejs.org/) 运行时另行获取。macOS 构建程序核对运行时散列并随构建产物保留 Node 许可。Infuse 是 Firecore 的独立产品，通过其 [公开播放接口](https://support.firecore.com/hc/en-us/articles/215090997-API-for-Third-Party-Apps-Services) 调用，需另行安装。
+- [TVmaze](https://www.tvmaze.com/api) 的节目数据按该服务的 CC BY-SA 条款使用，界面链接来源。Emby、WebDAV、OMDb、字幕及其他在线服务使用各自的用户凭据和服务条款。
+- 宣传片及文档配图使用虚构片库和原创示例画面。各产品名称、商标归相应权利人所有。Cinema 项目独立开发，与上游产品无隶属关系。
